@@ -21,7 +21,7 @@ import { statusFolders } from '../shared/status-folders'
 import { branchPullRequest } from './pr-links'
 import { ticketStatus } from './ticket-status'
 import { sessionNameForBranch } from './session-name'
-import { backgroundWork, runningOf } from './running-work'
+import { backgroundWork, runningOf, scheduledWakeup, wakeupWork, type Wakeup } from './running-work'
 import { attachedActivity } from './attached-activity'
 import { transcriptPathFor } from './session-home'
 import { readJobState } from './agents'
@@ -46,6 +46,8 @@ interface AttachedFeed {
 
 /** How long after a dialog opened a "prompt is back" report is still trusted to be stale. */
 const DIALOG_GRACE_MS = 1500
+/** a turn starting this close to a scheduled wakeup is that wakeup */
+const WAKEUP_EARLY_MS = 30_000
 
 interface TabState {
   status: TabStatus
@@ -66,6 +68,8 @@ interface TabState {
   shellCommand?: { command: string; since: number } | null
   /** background tasks the session reported at its last Stop */
   background?: RunningWork[]
+  /** a wakeup the session scheduled for itself (ScheduleWakeup) */
+  wakeup?: Wakeup | null
   /** when the tab last went to needs-attention */
   attentionSince?: number
   /** the mod says a dialog holds Claude Code's keys */
@@ -717,6 +721,7 @@ export class StatusServer {
       tab.status.activity = 'idle'
       tab.status.busySince = null
       tab.background = []
+      tab.wakeup = null
       tab.status.running = runningOf(true, null, [])
       this.onUpdate(tab.status)
       return
@@ -730,6 +735,7 @@ export class StatusServer {
       tab.status.doing = null
       tab.turnRunning = false
       tab.background = []
+      tab.wakeup = null
       this.onUpdate(tab.status)
       return
     }
@@ -743,6 +749,7 @@ export class StatusServer {
       tab.status.doing = null
       tab.turnRunning = false
       tab.background = []
+      tab.wakeup = null
       tab.status.running = runningOf(false, tab.shellCommand ?? null, [])
       this.onUpdate(tab.status)
       return
@@ -763,8 +770,17 @@ export class StatusServer {
       this.onAttention(tabId, name)
     }
     if (name === 'UserPromptSubmit') this.onTurnStart(tabId, tab.cwd)
+    const now = Date.now()
+    const scheduled = name === 'PostToolUse' ? scheduledWakeup(evt, now) : null
+    if (scheduled) tab.wakeup = scheduled.wakeup
+    // the wakeup itself starts this turn
+    if (name === 'UserPromptSubmit' && tab.wakeup && now >= tab.wakeup.at - WAKEUP_EARLY_MS) {
+      tab.wakeup = null
+      tab.background = (tab.background ?? []).filter((w) => w.kind !== 'wakeup')
+      tab.status.running = runningOf(true, tab.shellCommand ?? null, tab.background)
+    }
     if (name === 'Stop') {
-      tab.background = backgroundWork(evt)
+      tab.background = [...backgroundWork(evt), ...wakeupWork(tab.wakeup, now)]
       tab.status.running = runningOf(true, tab.shellCommand ?? null, tab.background)
     }
     const next = map[name]

@@ -58,7 +58,7 @@ You need the `claude` CLI on your `PATH`.
   | green        | Claude session, idle                                          |
   | orange       | Claude session, busy                                          |
   | yellow       | Claude session, needs input                                   |
-  | pulsing cyan | something still running outside a turn (shown as `▶ command`) |
+  | pulsing cyan | something still running outside a turn, or a scheduled wakeup (shown as `▶ command`) |
 
 - Drag a tab to reorder it; `⌘1 …9` follow the new order.
 - `⌘N` opens another window. Move a tab — with its session still running — with `⇧⌘N` (new
