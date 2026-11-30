@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { HookEvent } from '../shared/types'
 import { backgroundWork, runningOf, scheduledWakeup, wakeupWork } from './running-work'
 
 describe('backgroundWork', () => {
@@ -40,7 +41,7 @@ describe('runningOf', () => {
 
 describe('scheduled wakeups', () => {
   const at = new Date(2026, 10, 30, 14, 0).getTime()
-  const call = (tool_input: Record<string, unknown>) => ({
+  const call = (tool_input: Record<string, unknown>): HookEvent => ({
     hook_event_name: 'PostToolUse',
     tool_name: 'ScheduleWakeup',
     tool_input

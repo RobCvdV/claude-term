@@ -52,12 +52,12 @@ You need the `claude` CLI on your `PATH`.
   session's folder while `claude` runs. Rename it from its right-click menu, tint it with `/color`.
 - The dot on a tab shows its state:
 
-  | Dot          | Meaning                                                       |
-  | ------------ | ------------------------------------------------------------- |
-  | hollow       | plain terminal                                                |
-  | green        | Claude session, idle                                          |
-  | orange       | Claude session, busy                                          |
-  | yellow       | Claude session, needs input                                   |
+  | Dot          | Meaning                                                                              |
+  | ------------ | ------------------------------------------------------------------------------------ |
+  | hollow       | plain terminal                                                                       |
+  | green        | Claude session, idle                                                                 |
+  | orange       | Claude session, busy                                                                 |
+  | yellow       | Claude session, needs input                                                          |
   | pulsing cyan | something still running outside a turn, or a scheduled wakeup (shown as `▶ command`) |
 
 - Drag a tab to reorder it; `⌘1 …9` follow the new order.
