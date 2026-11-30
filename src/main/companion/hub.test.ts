@@ -298,6 +298,29 @@ describe('CompanionHub', () => {
     })
   })
 
+  it("pushes a device's notice to the other phones, unread, and not back to the sender", () => {
+    const { server, pushed } = setup()
+    const notify = {
+      type: 'notify',
+      topic: 'claudia',
+      id: 'n1',
+      title: 'Claudia',
+      body: 'ai-face may be stuck'
+    }
+    server.onFrame('claudia', notify as never)
+    expect(pushed).toEqual([
+      {
+        kind: 'device',
+        title: 'Claudia',
+        body: 'ai-face may be stuck',
+        data: { kind: 'device', topic: 'claudia', id: 'n1' }
+      }
+    ])
+    // d1 is the only phone with a token, so its own notice has nowhere to go
+    server.onFrame('d1', { ...notify, id: 'n2' } as never)
+    expect(pushed).toHaveLength(1)
+  })
+
   it('brings a tab to the front on request, and says so for one that is gone', () => {
     const { server, focusTab } = setup()
     server.onFrame('d1', { type: 'focus', tabId: 't1' } as never)

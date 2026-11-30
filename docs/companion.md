@@ -84,3 +84,7 @@ or a session ends.
 - Bodies hold only the title and folder name, because a push travels through Expo and Apple; the
   command, path and diff stay on the tailnet.
 - A token Expo reports as `DeviceNotRegistered` is dropped.
+- A device can ask for a push itself (`notify`, protocol 0.12): Claudia does when she has news
+  and you're away. The host passes its title and line on unread, to every other phone, under
+  the same focused-app rule and a 10-second cooldown per device; `topic` and `id` ride along
+  in the push's data so the app can fetch the rest from that device.
