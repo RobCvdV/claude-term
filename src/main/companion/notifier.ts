@@ -1,4 +1,5 @@
 import { basename } from 'path'
+import type { ClientFrame } from 'claude-term-protocol'
 import type { ActivityState, TabId, TabStatus } from '../../shared/types'
 
 /**
@@ -10,20 +11,32 @@ import type { ActivityState, TabId, TabStatus } from '../../shared/types'
  */
 export type PushKind = 'needs-attention' | 'idle' | 'exited'
 
-export interface PushNotice {
-  tabId: TabId
-  kind: PushKind
-  title: string
-  /** the folder, and nothing more revealing than that */
-  body: string
-  /** what the phone opens when tapped */
-  data: { tabId: TabId; kind: PushKind }
-}
+export type PushNotice =
+  | {
+      tabId: TabId
+      kind: PushKind
+      title: string
+      /** the folder, and nothing more revealing than that */
+      body: string
+      /** what the phone opens when tapped */
+      data: { tabId: TabId; kind: PushKind }
+    }
+  | {
+      /** a device (Claudia) asked for it; its text is the device's, passed on unread */
+      kind: 'device'
+      title: string
+      body: string
+      data: { kind: 'device'; topic: string; id: string }
+    }
+
+type NotifyFrame = Extract<ClientFrame, { type: 'notify' }>
 
 /** A turn shorter than this finished before anyone walked away from it. */
 export const MIN_TURN_FOR_IDLE_MS = 30_000
 /** The same tab cannot ping twice inside this window, whatever happened. */
 export const PER_TAB_COOLDOWN_MS = 10_000
+/** Nor can the same device: what it has to say waits for the next one. */
+export const PER_DEVICE_COOLDOWN_MS = 10_000
 
 interface Seen {
   activity: ActivityState
@@ -45,6 +58,7 @@ export interface NotifierDeps {
 
 export class Notifier {
   private seen = new Map<TabId, Seen>()
+  private devicePushedAt = new Map<string, number>()
 
   constructor(private readonly deps: NotifierDeps) {}
 
@@ -78,6 +92,20 @@ export class Notifier {
       title: TITLES[kind],
       body: folder,
       data: { tabId: status.tabId, kind }
+    }
+  }
+
+  /** A push a device asked for, under the same rules as the host's own. */
+  fromDevice(deviceId: string, frame: NotifyFrame): PushNotice | null {
+    if (this.deps.hostFocused()) return null
+    const now = this.deps.now?.() ?? Date.now()
+    if (now - (this.devicePushedAt.get(deviceId) ?? 0) < PER_DEVICE_COOLDOWN_MS) return null
+    this.devicePushedAt.set(deviceId, now)
+    return {
+      kind: 'device',
+      title: frame.title,
+      body: frame.body,
+      data: { kind: 'device', topic: frame.topic, id: frame.id }
     }
   }
 

@@ -399,6 +399,15 @@ export class CompanionHub {
         this.deps.focusTab?.(frame.tabId)
         return
 
+      case 'notify': {
+        const notice = this.deps.notifier.fromDevice(deviceId, frame)
+        if (!notice) return
+        // to the other phones: the device that asked knows already
+        const targets = this.deps.pushTargets().filter((t) => t.deviceId !== deviceId)
+        if (targets.length) void this.deps.push.send(targets, notice)
+        return
+      }
+
       default:
         return
     }

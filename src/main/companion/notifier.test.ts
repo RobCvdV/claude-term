@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { ActivityState, TabStatus } from '../../shared/types'
-import { MIN_TURN_FOR_IDLE_MS, Notifier, PER_TAB_COOLDOWN_MS } from './notifier'
+import {
+  MIN_TURN_FOR_IDLE_MS,
+  Notifier,
+  PER_DEVICE_COOLDOWN_MS,
+  PER_TAB_COOLDOWN_MS
+} from './notifier'
 
 let now = 1_700_000_000_000
 
@@ -134,5 +139,37 @@ describe('Notifier', () => {
     n.forget('t1')
     // with no history there is nothing to compare against
     expect(n.consider(status('needs-attention'))).toBeNull()
+  })
+})
+
+describe('Notifier.fromDevice', () => {
+  const frame = {
+    type: 'notify' as const,
+    topic: 'claudia',
+    id: 'n1',
+    title: 'Claudia',
+    body: 'x may be stuck'
+  }
+
+  it("passes a device's notice on as it is", () => {
+    expect(notifier().fromDevice('claudia', frame)).toEqual({
+      kind: 'device',
+      title: 'Claudia',
+      body: 'x may be stuck',
+      data: { kind: 'device', topic: 'claudia', id: 'n1' }
+    })
+  })
+
+  it('stays quiet while the user is in front of the app', () => {
+    expect(notifier(true).fromDevice('claudia', frame)).toBeNull()
+  })
+
+  it('lets one device push only once per cooldown, apart from the others', () => {
+    const n = notifier()
+    expect(n.fromDevice('claudia', frame)).not.toBeNull()
+    expect(n.fromDevice('claudia', frame)).toBeNull()
+    expect(n.fromDevice('other', frame)).not.toBeNull()
+    now += PER_DEVICE_COOLDOWN_MS
+    expect(n.fromDevice('claudia', frame)).not.toBeNull()
   })
 })
