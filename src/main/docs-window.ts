@@ -38,7 +38,7 @@ const windows = createFileWindows<DocsOpen>({
 })
 
 /** Open the docs window for a tab, or focus + retarget it if already open.
- *  `target` opens one specific file (e.g. the doc `/add-file` just created)
+ *  `target` opens one specific file (e.g. the doc `/ct-add-file` just created)
  *  instead of the group's first entry. */
 export function openOrFocusDocsWindow(
   tabId: TabId,

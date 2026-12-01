@@ -41,7 +41,7 @@ function collect(cwd: string): NpmScript[] {
   return out
 }
 
-/** Scripts for the `/npm` picker: the tab's folder first, then each added
+/** Scripts for the `/ct-npm` picker: the tab's folder first, then each added
  *  folder's (keyed `repo:…`), ranked like /switch. */
 export function listNpmScripts(
   cwd: string,

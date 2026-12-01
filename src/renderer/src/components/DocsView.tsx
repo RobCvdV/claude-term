@@ -49,7 +49,7 @@ interface Props {
   tabId: string
   /** which section to focus — changes when the owner tab re-opens the window */
   group: DocGroup
-  /** one specific doc to open (a just-created `/add-file`), instead of the
+  /** one specific doc to open (a just-created `/ct-add-file`), instead of the
    *  group's first entry — with `edit` it opens straight in the editor */
   target?: DocTarget | null
   /** the file now on screen, for the window's own title */
@@ -60,7 +60,7 @@ export function DocsView({ tabId, group, target, onOpenFile }: Props): React.JSX
   const [docs, setDocs] = useState<ProjectDocs | null>(null)
   const [loading, setLoading] = useState(true)
   const [mode, setMode] = useState<'view' | 'edit'>('view')
-  // a doc handed to us for editing (/add-file) starts with the cursor at the
+  // a doc handed to us for editing (/ct-add-file) starts with the cursor at the
   // end, under its seeded heading; consumed by the editor on mount, so a later
   // View→Edit toggle still opens at the top like any other doc
   const openAtEnd = useRef(false)

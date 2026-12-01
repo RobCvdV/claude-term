@@ -18,7 +18,7 @@ import { claudeConfigDir } from './claude-dir'
  *     by the term-bridge mod when typed straight into Claude Code (as it starts,
  *     so a folder declined in Claude Code's own question still shows).
  *
- * Removal is app-side only: Claude Code has no `/remove-dir`, so `/remove-dir`
+ * Removal is app-side only: Claude Code has no remove-dir command, so `/ct-remove-dir`
  * here drops the folder from the tab's record and suppresses it (StatusServer
  * keeps the list) — the running session keeps its access until it is restarted.
  */

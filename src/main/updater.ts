@@ -212,6 +212,34 @@ export async function checkForUpdatesInteractive(
   })
 }
 
+/** a moment for the command's answer to show before the app quits */
+const RESTART_DELAY_MS = 1_000
+
+/**
+ * `/ct-update`: typing it is the consent, so there is no dialog. Installs the
+ * newest release once it is downloaded, re-checking first like the pill does;
+ * otherwise says what happens instead.
+ */
+export async function updateNow(prepareQuit: () => Promise<void>): Promise<string> {
+  if (!app.isPackaged) return 'Updates only work in the installed app.'
+  const pending = downloadedVersion
+  const result = await check()
+  if (result.kind === 'error' && !pending) {
+    const why = result.error instanceof Error ? result.error.message : String(result.error)
+    return `Couldn't check for updates: ${why}`
+  }
+  if (result.kind === 'none') return `Up to date: v${app.getVersion()}.`
+  if (result.kind === 'available' && result.version !== pending) {
+    return `Downloading v${result.version}; /ct-update again once it's ready.`
+  }
+  const version = pending
+  setTimeout(async () => {
+    await prepareQuit()
+    autoUpdater.quitAndInstall(false, true)
+  }, RESTART_DELAY_MS)
+  return `Restarting to install v${version}; your tabs and sessions reopen.`
+}
+
 function box(getWindow: () => BrowserWindow | null, opts: Electron.MessageBoxOptions): void {
   const win = getWindow()
   void (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))

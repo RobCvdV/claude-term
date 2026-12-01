@@ -169,7 +169,7 @@ export default function App(): React.JSX.Element {
   // A project's colour is stored with the project, so a tab opened there picks
   // it up — including the moment a default-home tab adopts its session's folder
   // (which is why this follows cwd rather than tab creation). Read once per
-  // tab+folder; a later /color writes the file, so re-reading agrees with it.
+  // tab+folder; a later /ct-color writes the file, so re-reading agrees with it.
   const colorReadFor = useRef(new Map<TabId, string>())
   useEffect(() => {
     for (const [tabId, status] of Object.entries(statuses)) {
@@ -664,7 +664,7 @@ export default function App(): React.JSX.Element {
     void window.claudeTerm.restartTab(tabId)
   }, [])
 
-  // /color <name|#hex|off> from the prompt box tints this tab's accent border,
+  // /ct-color <name|#hex|off> from the prompt box tints this tab's accent border,
   // and the choice stays with the project (see the settings effect below).
   const setTabColor = useCallback((tabId: TabId, color: string): void => {
     const off = ['off', 'none', 'clear', 'reset', 'default'].includes(color)
@@ -820,7 +820,7 @@ export default function App(): React.JSX.Element {
     [activeId, tabs, activeStatus, restoreFocus]
   )
 
-  // /add-file: the doc exists now — show it in the editor, ready to type in
+  // /ct-add-file: the doc exists now — show it in the editor, ready to type in
   const editDoc = useCallback(
     (path: string): void => openDocsFor('docs', { path, edit: true }),
     [openDocsFor]

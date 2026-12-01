@@ -12,12 +12,12 @@ const LABELS: Record<SpellLang, string> = { en: 'EN', nl: 'NL' }
 /**
  * The EN/NL chip in the corner of the prompt box: which dictionaries spell
  * checking uses, one click per language. Turning both off means no spell
- * checking — same as `/spell off`, which this stays in sync with.
+ * checking — same as `/ct-spell off`, which this stays in sync with.
  */
 export function SpellToggle(): React.JSX.Element {
   const [config, setConfig] = useState(getSpellConfig)
 
-  // /spell (this window) or the docs window can change it too
+  // /ct-spell (this window) or the docs window can change it too
   useEffect(() => onSpellConfigChange(() => setConfig(getSpellConfig())), [])
 
   const isOn = (lang: SpellLang): boolean => config.enabled && config.langs.includes(lang)

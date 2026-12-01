@@ -110,7 +110,7 @@ cheap. The parse cache is shared with the companion's conversation follower.
   runtime `/add-dir` — not in the statusline payload, the transcript or `~/.claude.json`. The file
   window learns extra roots from `permissions.additionalDirectories` in the settings chain and from
   `/add-dir <path>` as it runs (the prompt box, or the term-bridge mod's `command.start`). It is
-  recorded as it starts, so a folder declined in Claude Code's own question still shows. `/remove-dir` drops a
+  recorded as it starts, so a folder declined in Claude Code's own question still shows. `/ct-remove-dir` drops a
   folder from the tab's record and remembers the removal, but Claude Code has no removal command,
   so the running session keeps access until the tab restarts.
 - **Profile isolation** (2026-07-21 incident): package name and productName are both

@@ -180,7 +180,7 @@ export function setupMonaco(): typeof monaco {
       const line = model.getLineContent(position.lineNumber)
       const before = line.slice(0, position.column - 1)
 
-      // command arguments: "/switch <query>" or "/add-dir <path>" → the
+      // command arguments: "/ct-switch <query>" or "/add-dir <path>" → the
       // command's own picker (git branches, directories). Only the arg span is
       // replaced, so insertText is the bare value; incomplete:true re-queries
       // every keystroke so the backend's filtering wins over monaco's local one.
@@ -193,7 +193,7 @@ export function setupMonaco(): typeof monaco {
           const items = await completer(tabId, query)
           const argStart = position.column - query.length
           const argRange = new monaco.Range(1, argStart, 1, position.column)
-          // lineText items (e.g. /npm) swap the whole line for a runnable command
+          // lineText items (e.g. /ct-npm) swap the whole line for a runnable command
           const lineRange = new monaco.Range(1, 1, 1, position.column)
           return {
             suggestions: items.map((it, i) => ({

@@ -268,7 +268,7 @@ export function writeDoc(roots: string[], path: string, content: string): boolea
   }
 }
 
-/** The file a `/add-file` argument names, taken literally — any extension or
+/** The file a `/ct-add-file` argument names, taken literally — any extension or
  *  none (`.gitignore`, `Makefile`, `notes`). Null when it names no file. */
 export function newFileName(arg: string): string | null {
   const path = arg.trim()
@@ -340,7 +340,7 @@ function missingDirsFor(cwd: string, path: string): string[] {
   return missing
 }
 
-/** Create the file `/add-file` asked for and return its absolute path. Same
+/** Create the file `/ct-add-file` asked for and return its absolute path. Same
  *  roots as the rest of the overlay (plans dir or project cwd); missing parent
  *  folders are created, existing files are never touched. */
 export function createDoc(cwd: string, arg: string, addedDirs: string[] = []): CreateDocResult {

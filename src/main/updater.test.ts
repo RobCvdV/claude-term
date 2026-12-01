@@ -160,3 +160,29 @@ describe('header update pill', () => {
     expect(quitAndInstall).toHaveBeenCalled()
   })
 })
+
+describe('/ct-update', () => {
+  it('installs the downloaded newest release at once, without a dialog', async () => {
+    const mod = await boot({ feed: '1.1', downloaded: '1.1' })
+    expect(await mod.updateNow(prepareQuit)).toMatch(/Restarting to install v1.1/)
+    expect(showMessageBoxSync).not.toHaveBeenCalled()
+    expect(quitAndInstall).not.toHaveBeenCalled()
+    await vi.runOnlyPendingTimersAsync()
+    expect(prepareQuit).toHaveBeenCalled()
+    expect(quitAndInstall).toHaveBeenCalled()
+  })
+
+  it('says what happens instead: up to date, still downloading, or no feed', async () => {
+    let mod = await boot({ feed: null })
+    expect(await mod.updateNow(prepareQuit)).toBe('Up to date: v1.0.0.')
+
+    mod = await boot({ feed: '1.2', downloaded: '1.1' })
+    expect(await mod.updateNow(prepareQuit)).toMatch(/Downloading v1.2/)
+
+    mod = await boot({ feed: '1.1' })
+    checkForUpdates.mockRejectedValueOnce(new Error('offline'))
+    expect(await mod.updateNow(prepareQuit)).toBe("Couldn't check for updates: offline")
+    await vi.runOnlyPendingTimersAsync()
+    expect(quitAndInstall).not.toHaveBeenCalled()
+  })
+})

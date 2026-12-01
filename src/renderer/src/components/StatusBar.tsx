@@ -283,7 +283,7 @@ const BRANCHES_SHOWN = 7
  *  (most-recently-committed first, grouped under folder names with several
  *  repos), opened by right-clicking the chip. Click an entry to `git switch`
  *  that repo there — the session gets the same "branch switched" FYI as
- *  /switch; right-click opens the branch on Bitbucket/GitHub. Fetched lazily
+ *  /ct-switch; right-click opens the branch on Bitbucket/GitHub. Fetched lazily
  *  on open, like the PR menu. */
 function BranchMenu({
   tabId,
@@ -399,7 +399,7 @@ function BranchMenu({
                 ))}
                 {g.branches.length > BRANCHES_SHOWN && (
                   <div className="pr-note">
-                    +{g.branches.length - BRANCHES_SHOWN} more (/switch)
+                    +{g.branches.length - BRANCHES_SHOWN} more (/ct-switch)
                   </div>
                 )}
               </Fragment>

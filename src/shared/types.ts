@@ -197,7 +197,7 @@ export interface TabStatus {
    *  Only those submitted through the app's prompt box are seen — see
    *  added-dirs.ts. Persisted with the tab so they survive a restart. */
   addedDirs: string[]
-  /** extra folders the user dropped again (`/remove-dir`, or the folder chip's
+  /** extra folders the user dropped again (`/ct-remove-dir`, or the folder chip's
    *  context menu). Kept as a suppression list because the folder would
    *  otherwise come straight back: from the statusline payload while the
    *  session runs, or from the settings chain on the next restore. */
@@ -453,7 +453,7 @@ export interface ChangedFile {
  * file is only as full as the user has bothered to make it.
  */
 export interface ProjectSettings {
-  /** accent colour of a tab opened in this project (`/color` writes it here) */
+  /** accent colour of a tab opened in this project (`/ct-color` writes it here) */
   tabColor?: string
   /** Jira labels of this folder's to-do list, instead of the built-in ones */
   jiraLabels?: string[]
@@ -539,7 +539,7 @@ export interface DocTarget {
   column?: number
 }
 
-/** Outcome of creating a new doc from `/add-file`. */
+/** Outcome of creating a new doc from `/ct-add-file`. */
 export type CreateDocResult = { ok: true; path: string } | { ok: false; error: string }
 
 /** Above this size a file is listed but not opened by default — a generated
@@ -587,7 +587,7 @@ export interface SlashCommand {
   source: 'built-in' | 'user' | 'project' | 'plugin' | 'app'
 }
 
-/** One runnable package.json script, for the `/npm` picker. */
+/** One runnable package.json script, for the `/ct-npm` picker. */
 export interface NpmScript {
   /** '' for the root package.json, else the one-level-deep subfolder name */
   dir: string
@@ -598,7 +598,7 @@ export interface NpmScript {
   root?: string
 }
 
-/** Result of an in-app `git switch` triggered by the `/switch` command. */
+/** Result of an in-app `git switch` triggered by the `/ct-switch` command. */
 /** One branch the user worked on, for the ⌘K palette's recent-branch recall. */
 export interface BranchHistoryEntry {
   /** workspace folder the branch was seen checked out in */
@@ -617,7 +617,7 @@ export interface BranchSwitchResult {
   branch?: string
 }
 
-/** A `/switch` pick: `key` is the branch, `repo:branch` in an added folder. */
+/** A `/ct-switch` pick: `key` is the branch, `repo:branch` in an added folder. */
 export interface BranchChoice {
   key: string
   branch: string

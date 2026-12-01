@@ -34,7 +34,7 @@ function chips(dirs: (string | undefined)[], seen: Set<string>): FolderChip[] {
 
 /**
  * The extra folders of a session — `/add-dir`'d or settings-sourced, never a
- * /cd move. These are the removable ones: what `/remove-dir` completes over and
+ * /cd move. These are the removable ones: what `/ct-remove-dir` completes over and
  * what the folder chip's context menu offers to drop.
  *
  * Two sources merged: the statusline's `added_dirs` (runtime `/add-dir` only)

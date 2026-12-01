@@ -64,7 +64,7 @@ describe('addedDirFromPrompt', () => {
     expect(addedDirFromPrompt('/add-dirs /tmp/foo', cwd)).toBeNull()
     expect(addedDirFromPrompt('/add-dir', cwd)).toBeNull()
     expect(addedDirFromPrompt('/add-dir   ', cwd)).toBeNull()
-    expect(addedDirFromPrompt('/switch main', cwd)).toBeNull()
+    expect(addedDirFromPrompt('/ct-switch main', cwd)).toBeNull()
     expect(addedDirFromPrompt('', cwd)).toBeNull()
   })
 })

@@ -3,10 +3,10 @@ import type { CreateDocResult, NpmScript, StartTicketResult, TabId } from '../sh
 import { npmRunLine, scriptKey } from '../shared/npm-script'
 
 /**
- * The prompt box's app commands (/color, /add-file, /switch, /npm,
- * /remove-dir, /pickup) and Claudia's (/claudia-*, /summon-claudia) for a tab typing straight
- * into Claude Code: the term-bridge mod registers them as slash commands and
- * asks here to run or complete one.
+ * claude-term's own commands, all /ct-…, so none is hidden behind a Claude Code
+ * command of the same name: for a tab typing straight into Claude Code, the
+ * term-bridge mod registers them as slash commands and asks here to run or
+ * complete one.
  */
 
 /** What the mod does with a run: print `text` and leave `context` for the model. */
@@ -48,56 +48,63 @@ export interface ModCommandDeps {
   askClaudia(tabId: TabId, ask: 'status' | 'waiting' | 'board'): number
   /** start Claudia, or send her away; what happened */
   summonClaudia(away: boolean): Promise<string>
+  /** install the newest claude-term, restarting it; what happens */
+  update(): Promise<string>
 }
 
 export const MOD_COMMANDS = [
   {
-    name: 'color',
+    name: 'ct-color',
     description: 'Tint this tab (a color name, #rrggbb, or "off")',
     hint: '<color>'
   },
   {
-    name: 'add-file',
+    name: 'ct-add-file',
     description: 'Create a file and open it in the file window',
     hint: '<folder/name>'
   },
   {
-    name: 'switch',
+    name: 'ct-switch',
     description: 'Switch git branch, here or in an added repo (repo:branch)',
     hint: '<[repo:]branch>'
   },
   {
-    name: 'npm',
+    name: 'ct-npm',
     description: 'Run an npm script (one folder deep, added folders as repo:script)',
     hint: '<[repo:]script>'
   },
   {
-    name: 'remove-dir',
+    name: 'ct-remove-dir',
     description: 'Take an added folder back out of this tab',
     hint: '<folder>'
   },
   {
-    name: 'claudia-status',
+    name: 'ct-claudia-status',
     description: 'Claudia: what this session is about and where it is at',
     hint: ''
   },
   {
-    name: 'claudia-waiting',
+    name: 'ct-claudia-waiting',
     description: 'Claudia: which sessions are waiting for you, one card each',
     hint: ''
   },
   {
-    name: 'claudia-board',
+    name: 'ct-claudia-board',
     description: 'Claudia: what on the Work board needs you, one card each',
     hint: ''
   },
   {
-    name: 'summon-claudia',
-    description: 'Claudia: start her, or restart her if she is up ("away" sends her off)',
+    name: 'ct-summon-claudia',
+    description: 'Claudia: start her ("away" sends her off)',
     hint: '[away]'
   },
   {
-    name: 'pickup',
+    name: 'ct-update',
+    description: 'Update claude-term to its newest release: it restarts, your tabs reopen',
+    hint: ''
+  },
+  {
+    name: 'ct-pickup',
     description: 'Start on a Jira ticket: its branch, assigned to you in Active, and a first look',
     hint: '<ticket>'
   }
@@ -117,13 +124,13 @@ export async function runModCommand(
 ): Promise<ModCommandResult> {
   const arg = args.trim()
   switch (name) {
-    case 'color': {
-      if (!/^\S+$/.test(arg)) return { text: 'Usage: /color <name|#rrggbb|off>' }
+    case 'ct-color': {
+      if (!/^\S+$/.test(arg)) return { text: 'Usage: /ct-color <name|#rrggbb|off>' }
       deps.setColor(tabId, arg.toLowerCase())
       return { text: `Tab color: ${arg.toLowerCase()}` }
     }
-    case 'add-file': {
-      if (!arg) return { text: 'Usage: /add-file <folder/name>' }
+    case 'ct-add-file': {
+      if (!arg) return { text: 'Usage: /ct-add-file <folder/name>' }
       const res = await deps.createFile(tabId, arg)
       if (!res) return { text: 'Not created.' }
       if (!res.ok) return { text: res.error }
@@ -131,8 +138,8 @@ export async function runModCommand(
       const cwd = deps.cwd(tabId)
       return { text: `Created ${cwd ? relative(cwd, res.path) : res.path}` }
     }
-    case 'switch': {
-      if (!arg) return { text: 'Usage: /switch <[repo:]branch>' }
+    case 'ct-switch': {
+      if (!arg) return { text: 'Usage: /ct-switch <[repo:]branch>' }
       const res = await deps.switchBranch(tabId, arg)
       if (!res.ok) return { text: res.error || 'git switch failed' }
       const branch = res.branch ?? arg
@@ -142,37 +149,39 @@ export async function runModCommand(
         context: `I switched ${where} to branch \`${branch}\`. Files you read earlier may have changed — re-read before editing.`
       }
     }
-    case 'npm': {
-      if (!arg) return { text: 'Usage: /npm <[repo:]script> [params]' }
+    case 'ct-npm': {
+      if (!arg) return { text: 'Usage: /ct-npm <[repo:]script> [params]' }
       const [head, ...params] = arg.split(/\s+/)
       const hit = (await deps.npmScripts(tabId, head)).find((s) => scriptKey(s) === head)
       const base = hit ? npmRunLine(hit).trimEnd() : `!npm run ${head}`
       deps.type(tabId, [base, ...params].join(' ') + ' ')
       return { text: '' }
     }
-    case 'pickup': {
+    case 'ct-pickup': {
       const key = arg.split(/\s+/)[0]?.toUpperCase() ?? ''
-      if (!TICKET_RE.test(key)) return { text: 'Usage: /pickup <ticket, e.g. MTX-123>' }
+      if (!TICKET_RE.test(key)) return { text: 'Usage: /ct-pickup <ticket, e.g. MTX-123>' }
       const res = await deps.pickup(tabId, key)
       if (!res.ok) return { text: res.error }
       deps.submit(tabId, res.prompt)
       const jira = res.warnings.length ? ` — but Jira: ${res.warnings.join('; ')}` : ''
       return { text: `${res.created ? 'Created' : 'On'} ${res.branch}${jira}` }
     }
-    case 'claudia-status':
-    case 'claudia-waiting':
-    case 'claudia-board': {
+    case 'ct-claudia-status':
+    case 'ct-claudia-waiting':
+    case 'ct-claudia-board': {
       const ask =
-        name === 'claudia-status' ? 'status' : name === 'claudia-board' ? 'board' : 'waiting'
+        name === 'ct-claudia-status' ? 'status' : name === 'ct-claudia-board' ? 'board' : 'waiting'
       const heard = deps.askClaudia(tabId, ask)
       return { text: heard ? 'Asked Claudia.' : "Claudia isn't connected." }
     }
-    case 'summon-claudia': {
-      if (arg && arg !== 'away') return { text: 'Usage: /summon-claudia [away]' }
+    case 'ct-summon-claudia': {
+      if (arg && arg !== 'away') return { text: 'Usage: /ct-summon-claudia [away]' }
       return { text: await deps.summonClaudia(arg === 'away') }
     }
-    case 'remove-dir': {
-      if (!arg) return { text: 'Usage: /remove-dir <folder>' }
+    case 'ct-update':
+      return { text: await deps.update() }
+    case 'ct-remove-dir': {
+      if (!arg) return { text: 'Usage: /ct-remove-dir <folder>' }
       const res = deps.removeDir(tabId, arg)
       return { text: res.ok ? `Removed ${res.dir} from this tab` : res.error }
     }
@@ -189,9 +198,9 @@ export async function completeModCommand(
 ): Promise<ModSuggestion[]> {
   const q = query.toLowerCase()
   switch (name) {
-    case 'color':
+    case 'ct-color':
       return COLORS.filter((c) => c.startsWith(q)).map((text) => ({ text }))
-    case 'add-file': {
+    case 'ct-add-file': {
       const local = (await deps.dirs(tabId, query)).map((d) => ({ text: d }))
       if (query.includes('/')) return local
       const roots = deps
@@ -200,22 +209,22 @@ export async function completeModCommand(
         .map((f) => ({ text: `${f.path}/`, label: `${f.name}/`, description: f.path }))
       return [...local, ...roots]
     }
-    case 'switch':
+    case 'ct-switch':
       return (await deps.branches(tabId, query)).map((b) => ({
         text: b.key,
         ...(b.repo ? { description: b.root } : {})
       }))
-    case 'npm':
+    case 'ct-npm':
       return (await deps.npmScripts(tabId, query)).map((s) => ({
         text: scriptKey(s),
         description: s.command
       }))
-    case 'pickup':
+    case 'ct-pickup':
       return (await deps.tickets(tabId))
         .filter((t) => t.key.toLowerCase().includes(q) || t.summary.toLowerCase().includes(q))
         .slice(0, MAX_TICKETS)
         .map((t) => ({ text: t.key, description: `${t.summary} · ${t.status}` }))
-    case 'remove-dir':
+    case 'ct-remove-dir':
       return deps
         .extraDirs(tabId)
         .filter((f) => f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q))

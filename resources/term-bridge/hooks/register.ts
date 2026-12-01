@@ -258,7 +258,7 @@ export const register: Register = (on) => {
     return r
   })
 
-  // argument completion for the app commands: `/switch fea` lists branches
+  // argument completion for the app commands: `/ct-switch fea` lists branches
   on('prompt.autocomplete', async ($, e, next) => {
     const m = /^\/(\S+)\s/.exec(e.text)
     const name = m?.[1]

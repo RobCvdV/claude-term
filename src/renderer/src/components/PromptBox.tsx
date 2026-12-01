@@ -30,7 +30,7 @@ interface Props {
   onStepTab: (delta: number) => void
   onColor: (color: string) => void
   color?: string
-  /** open a doc in the docs window's editor (a `/add-file` just created it) */
+  /** open a doc in the docs window's editor (a `/ct-add-file` just created it) */
   onEditDoc: (path: string) => void
   /** ⌘K — Monaco owns the key while the box has focus, so bind it here too */
   onOpenPalette: () => void
@@ -77,7 +77,7 @@ export const PromptBox = forwardRef<PromptBoxHandle, Props>(function PromptBox(
   const hostRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<monacoNs.editor.IStandaloneCodeEditor | null>(null)
   const [empty, setEmpty] = useState(true)
-  // transient one-line error from an app command (e.g. a failed `/switch`)
+  // transient one-line error from an app command (e.g. a failed `/ct-switch`)
   const [cmdError, setCmdError] = useState<string | null>(null)
   const cmdErrorTimer = useRef<number | null>(null)
   const showCmdError = (msg: string): void => {
@@ -281,8 +281,8 @@ export const PromptBox = forwardRef<PromptBoxHandle, Props>(function PromptBox(
       pushPrompt(tabId, text)
       historyIndexRef.current = null
       draftRef.current = ''
-      // app-local command (e.g. /color, /switch): handle in-app, don't send to
-      // claude. run() returns false to keep the box text (so a failed /switch
+      // app-local command (e.g. /ct-color, /ct-switch): handle in-app, don't send to
+      // claude. run() returns false to keep the box text (so a failed /ct-switch
       // stays editable next to its error).
       const matched = matchAppCommand(text)
       if (matched) {
@@ -360,7 +360,7 @@ export const PromptBox = forwardRef<PromptBoxHandle, Props>(function PromptBox(
         !e.metaKey
       ) {
         if (suggestWidgetAccepting()) {
-          // Enter = pick + run for single-select arg popups (e.g. /switch,
+          // Enter = pick + run for single-select arg popups (e.g. /ct-switch,
           // /model, /effort): accept the highlighted item, then submit. Tab
           // still just fills (Monaco's default accept, untouched). Dir pickers
           // (/add-dir) and plain /name, @file picks keep accept-only on Enter.
@@ -560,7 +560,7 @@ export const PromptBox = forwardRef<PromptBoxHandle, Props>(function PromptBox(
         const before = currentModel.getLineContent(pos.lineNumber).slice(0, pos.column - 1)
         const inSlash = pos.lineNumber === 1 && before.startsWith('/') && !/\s/.test(before)
         const inAt = /(^|\s)@[^\s@]*$/.test(before)
-        // deleting inside a command's arg (e.g. "/switch fea", "/add-dir sr") reopens its picker
+        // deleting inside a command's arg (e.g. "/ct-switch fea", "/add-dir sr") reopens its picker
         const argCmd = /^\/(\S+)\s/.exec(before)
         const inAppArg = pos.lineNumber === 1 && !!argCmd && !!getArgCompleter(argCmd[1])
         if (inSlash || inAt || inAppArg)

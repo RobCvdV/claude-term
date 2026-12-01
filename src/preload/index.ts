@@ -96,7 +96,7 @@ export interface ClaudeTermApi {
   ): Promise<{ ok: true; dir: string } | { ok: false; error: string }>
   /** "Open in New Tab…" was picked in the folder context menu */
   onOpenFolderTab(cb: (dir: string, launch?: TabLaunch, resume?: string | null) => void): () => void
-  /** /color typed straight into Claude Code */
+  /** /ct-color typed straight into Claude Code */
   onTabColor(cb: (tabId: TabId, color: string) => void): () => void
   /** open PRs of every workspace repo, grouped by folder (max 10 per repo) */
   listPrs(tabId: TabId): Promise<PrGroup[]>
@@ -161,11 +161,11 @@ export interface ClaudeTermApi {
   grammarWasm(): Promise<Uint8Array | null>
   listCommands(tabId: TabId): Promise<SlashCommand[]>
   searchFiles(tabId: TabId, query: string): Promise<string[]>
-  /** local branches of the tab's repo and its added repos matching `query`, for /switch */
+  /** local branches of the tab's repo and its added repos matching `query`, for /ct-switch */
   listBranches(tabId: TabId, query: string): Promise<BranchChoice[]>
   /** directories under cwd matching `query` (single level), for /add-dir */
   listDirs(tabId: TabId, query: string): Promise<string[]>
-  /** package.json scripts (root + one level deep) matching `query`, for /npm */
+  /** package.json scripts (root + one level deep) matching `query`, for /ct-npm */
   listNpmScripts(tabId: TabId, query: string): Promise<NpmScript[]>
   /** run `git switch <branch>` in the tab's cwd (`repo:branch` targets an added
    *  repo), or in one of the tab's other workspace repos when `root` is given */
@@ -199,7 +199,7 @@ export interface ClaudeTermApi {
   /** show the file in Finder / Explorer, selected in its folder */
   revealDoc(tabId: TabId, path: string): Promise<boolean>
   writeDoc(tabId: TabId, path: string, content: string): Promise<boolean>
-  /** create a file under the tab's cwd (for /add-file), asking first when the
+  /** create a file under the tab's cwd (for /ct-add-file), asking first when the
    *  path needs folders that don't exist. Null when that question was declined */
   createDoc(tabId: TabId, path: string): Promise<CreateDocResult | null>
   /** (file window) pick a folder + name in the OS save dialog and create that
