@@ -1,6 +1,7 @@
 import { basename } from 'path'
 import type {
   AskKind,
+  AssistantInfo,
   BoardDigestItem,
   BoardItem,
   ClientFrame,
@@ -91,6 +92,10 @@ export class CompanionHub {
   boardDigest: (() => Promise<BoardDigestItem[]>) | null = null
   /** Set once the Work board exists: what assistant devices may look at and start. */
   assistant: AssistantHooks | null = null
+  /** Assistant apps (Claudia) connected now, by device, and where phones reach them. */
+  private assistants = new Map<string, AssistantInfo>()
+  /** Called when the assistants change, e.g. for the menu. */
+  onAssistants: (assistants: AssistantInfo[]) => void = () => {}
 
   constructor(private readonly deps: CompanionHubDeps) {}
 
@@ -111,10 +116,13 @@ export class CompanionHub {
     // A phone that was away gets everything still waiting for it.
     server.onReady = (deviceId) => {
       for (const prompt of parked.pending()) server.sendTo(deviceId, { type: 'prompt', prompt })
+      // also tells an assistant this host knows the `assistant` frame
+      server.sendTo(deviceId, { type: 'assistants', assistants: this.assistantList() })
     }
     server.onGone = (deviceId) => {
       this.deps.feed.unsubscribe(deviceId)
       this.stopPollingIfIdle()
+      if (this.assistants.delete(deviceId)) this.assistantsChanged()
     }
     server.onFrame = (deviceId, frame) => this.handle(deviceId, frame)
 
@@ -240,6 +248,16 @@ export class CompanionHub {
       rule: prompt.suggestedRule,
       added
     })
+  }
+
+  assistantList(): AssistantInfo[] {
+    return [...this.assistants.values()]
+  }
+
+  private assistantsChanged(): void {
+    const assistants = this.assistantList()
+    this.deps.server.broadcast({ type: 'assistants', assistants })
+    this.onAssistants(assistants)
   }
 
   private promptIds(tabId: TabId): string[] {
@@ -398,6 +416,14 @@ export class CompanionHub {
         }
         this.deps.focusTab?.(frame.tabId)
         return
+
+      case 'assistant': {
+        const before = this.assistants.get(deviceId)
+        if (JSON.stringify(before) === JSON.stringify(frame.assistant)) return
+        this.assistants.set(deviceId, frame.assistant)
+        this.assistantsChanged()
+        return
+      }
 
       case 'notify': {
         const notice = this.deps.notifier.fromDevice(deviceId, frame)

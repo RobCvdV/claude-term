@@ -3,31 +3,64 @@ import { Notification } from 'electron'
 import { existsSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
+import { CLAUDIA_APP_ID } from 'claude-term-protocol'
 import { loginShellEnv } from './shell-env'
 
-/** Where Claudia (ai-face) lives; CLAUDIA_DIR overrides it. */
-const claudiaDir = (): string => process.env['CLAUDIA_DIR'] ?? join(homedir(), 'Dev', 'ai-face')
-
-/** Her own (re)start script, when she is on this Mac. */
-export function claudiaScript(): string | null {
-  const script = join(claudiaDir(), 'scripts', 'summon.sh')
-  return existsSync(script) ? script : null
-}
+export type ClaudiaSource = { kind: 'app' } | { kind: 'source'; script: string } | null
 
 /**
- * Starts Claudia, restarting her if she is up, or sends her away. She runs as
- * a child of this app, so macOS lets her use the microphone it was given.
- * Resolves to what the script said.
+ * Where Claudia starts from: the checkout CLAUDIA_DIR names, else her installed
+ * app, else a checkout in ~/Dev/ai-face.
  */
-export async function summonClaudia(away = false): Promise<string> {
-  const script = claudiaScript()
-  if (!script) return `Claudia isn't here: no ${join(claudiaDir(), 'scripts', 'summon.sh')}`
-  const env = await loginShellEnv()
-  return new Promise((resolve) =>
-    execFile(script, away ? ['stop'] : [], { env, timeout: 30_000 }, (err, stdout) =>
-      resolve(err ? `Claudia didn't come: ${err.message}` : stdout.trim())
+export function claudiaSource(opts: {
+  env: Record<string, string | undefined>
+  home: string
+  installed: boolean
+  exists: (path: string) => boolean
+}): ClaudiaSource {
+  const script = (dir: string): string => join(dir, 'scripts', 'summon.sh')
+  const named = opts.env['CLAUDIA_DIR']
+  if (named) return opts.exists(script(named)) ? { kind: 'source', script: script(named) } : null
+  if (opts.installed) return { kind: 'app' }
+  const checkout = script(join(opts.home, 'Dev', 'ai-face'))
+  return opts.exists(checkout) ? { kind: 'source', script: checkout } : null
+}
+
+const run = (file: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> =>
+  new Promise((resolve, reject) =>
+    execFile(file, args, { env, timeout: 30_000 }, (err, stdout) =>
+      err ? reject(err) : resolve(stdout.trim())
     )
   )
+
+async function installed(): Promise<boolean> {
+  const found = await run('mdfind', [`kMDItemCFBundleIdentifier == "${CLAUDIA_APP_ID}"`]).catch(
+    () => ''
+  )
+  return found.length > 0
+}
+
+/** Starts Claudia, or sends her away. Resolves to what happened. */
+export async function summonClaudia(away = false): Promise<string> {
+  if (process.platform !== 'darwin') return 'Claudia runs on a Mac only'
+  const source = claudiaSource({
+    env: process.env,
+    home: homedir(),
+    installed: await installed(),
+    exists: existsSync
+  })
+  if (!source) return "Claudia isn't installed on this Mac"
+  try {
+    if (source.kind === 'app') {
+      if (away) await run('osascript', ['-e', `tell application id "${CLAUDIA_APP_ID}" to quit`])
+      else await run('open', ['-b', CLAUDIA_APP_ID])
+      return away ? 'Claudia is gone.' : 'Claudia is on her way.'
+    }
+    // from source she runs as a child of this app, so she has the microphone it was given
+    return await run(source.script, away ? ['stop'] : [], await loginShellEnv())
+  } catch (err) {
+    return `Claudia didn't ${away ? 'go' : 'come'}: ${(err as Error).message}`
+  }
 }
 
 /** For the menu: summon or send her away, and say how it went. */

@@ -27,7 +27,7 @@ import { boardDrift, sessionFor } from '../shared/work-board'
 import { stopCompletionWorkers } from './claude-complete'
 import { fetchTicketStatus } from './jira-client'
 import { bringForward, inBackground, keepBackgroundRendering, showWindow } from './background-mode'
-import { claudiaScript, tellClaudia } from './claudia'
+import { tellClaudia } from './claudia'
 import { E2ePoller } from './e2e-status'
 
 // userData isolation (session.json, zdotdir, forwarder). Must happen before
@@ -358,7 +358,7 @@ app.whenReady().then(async () => {
       }
     },
     () => frontWindow()?.webContents.send('settings:show'),
-    claudiaScript()
+    process.platform === 'darwin'
       ? { summon: () => void tellClaudia(false), dismiss: () => void tellClaudia(true) }
       : null
   )

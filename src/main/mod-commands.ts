@@ -46,7 +46,7 @@ export interface ModCommandDeps {
   extraDirs(tabId: TabId): { name: string; path: string }[]
   /** have Claudia look into something; how many devices heard it */
   askClaudia(tabId: TabId, ask: 'status' | 'waiting' | 'board'): number
-  /** start or restart Claudia, or send her away; what her script said */
+  /** start Claudia, or send her away; what happened */
   summonClaudia(away: boolean): Promise<string>
 }
 
