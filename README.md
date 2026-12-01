@@ -416,7 +416,8 @@ npm run build:mac    # packaged app via electron-builder (also build:win, build:
 ## Where things are stored
 
 Everything lives in the app's userData folder (`~/Library/Application Support/claude-term` on
-macOS). Dev runs use `claude-term-dev`, so they never touch your real tabs.
+macOS). Dev runs are **claude-term DEV**, with `claude-term-dev` as their data, so they never touch
+your real tabs or Keychain entries.
 
 | File                        | Contents                                              |
 | --------------------------- | ----------------------------------------------------- |

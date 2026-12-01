@@ -43,6 +43,8 @@ import { E2ePoller } from './e2e-status'
 if (process.env['CLAUDE_TERM_USER_DATA_DIR']) {
   app.setPath('userData', process.env['CLAUDE_TERM_USER_DATA_DIR'] as string)
 } else if (!app.isPackaged) {
+  // its own name too, so it can't read the installed app's Keychain entries
+  app.setName('claude-term DEV')
   app.setPath('userData', join(app.getPath('appData'), 'claude-term-dev'))
 } else if (
   process.env['CLAUDE_TERM_DEBUG_PORT'] ||
