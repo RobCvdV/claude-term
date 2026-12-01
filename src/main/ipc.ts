@@ -139,6 +139,7 @@ import { BranchHistory } from './branch-history'
 import { reflogBranches } from './branch-backfill'
 import { parseRemote, type RepoRef } from '../shared/repo-links'
 import { summonClaudia } from './claudia'
+import { updateNow } from './updater'
 import type {
   JiraTodoGroup,
   TabLaunch,
@@ -499,11 +500,16 @@ export interface IpcHandles {
   resendStatus: (tabId: TabId) => void
 }
 
-/** a /npm line is typed this long after its command, once the prompt is empty again */
+/** a /ct-npm line is typed this long after its command, once the prompt is empty again */
 const TYPE_AFTER_COMMAND_MS = 400
 const PICKUP_TICKETS_TTL_MS = 60_000
 
-export function registerIpc(services: AppServices, windows: TerminalWindows): IpcHandles {
+export function registerIpc(
+  services: AppServices,
+  windows: TerminalWindows,
+  /** tears the app down for an update's restart */
+  prepareUpdateQuit: () => Promise<void>
+): IpcHandles {
   const { ptys, status, checkpoints, parked, queue, notifier } = services
 
   // Started when the renderer loads the persisted session (which is where we
@@ -677,7 +683,7 @@ export function registerIpc(services: AppServices, windows: TerminalWindows): Ip
   })
 
   // Extra folders of a tab (`/add-dir`'d or settings-sourced) and dropping one:
-  // `/remove-dir` and the folder chip's context menu share this. Claude Code has
+  // `/ct-remove-dir` and the folder chip's context menu share this. Claude Code has
   // no removal of its own, so this only drops it app-side (see added-dirs.ts).
   const extraDirsOf = (tabId: TabId): FolderChip[] => addedFolders(status.snapshot(tabId))
 
@@ -1191,7 +1197,7 @@ export function registerIpc(services: AppServices, windows: TerminalWindows): Ip
   })
   /**
    * Create one file, asking first when it needs folders that don't exist yet —
-   * `/add-file research/2026/notes.md` is allowed to make the whole path, but
+   * `/ct-add-file research/2026/notes.md` is allowed to make the whole path, but
    * never silently. Null means the user said no; the caller leaves it at that.
    */
   const createWithFolders = async (
@@ -1272,7 +1278,7 @@ export function registerIpc(services: AppServices, windows: TerminalWindows): Ip
     return cwd ? listNpmScripts(cwd, query, 30, extraDirsOf(tabId)) : []
   })
 
-  /** The /switch command, whose arg may be `repo:branch`. */
+  /** The /ct-switch command, whose arg may be `repo:branch`. */
   const switchForCommand = async (
     tabId: TabId,
     arg: string
@@ -1318,7 +1324,7 @@ export function registerIpc(services: AppServices, windows: TerminalWindows): Ip
     ptys.injectPrompt(tabId, text, imageCount ?? 0)
   })
 
-  // /pickup's typeahead: my open tickets (asked once a minute), not started
+  // /ct-pickup's typeahead: my open tickets (asked once a minute), not started
   // first, then the folder's to-do list by its Jira labels
   let mine: { at: number; tickets: { key: string; summary: string; status: string }[] } = {
     at: 0,
@@ -1360,6 +1366,7 @@ export function registerIpc(services: AppServices, windows: TerminalWindows): Ip
     cwd: (tabId) => status.getCwd(tabId),
     askClaudia: (tabId, ask) => services.hub.ask(ask, tabId),
     summonClaudia: (away) => summonClaudia(away),
+    update: () => updateNow(prepareUpdateQuit),
     // after the command's own output is drawn, so the `!` lands on an empty prompt
     type: (tabId, text) => setTimeout(() => ptys.write(tabId, text), TYPE_AFTER_COMMAND_MS),
     submit: (tabId, text) =>

@@ -132,7 +132,7 @@ const board = new WorkBoard({
   onSwept: (items) => boardWatch.observe(items, services.status.allSnapshots())
 })
 
-// /claudia-board: what needs you, at most a minute old
+// /ct-claudia-board: what needs you, at most a minute old
 services.hub.boardDigest = async () =>
   boardDigest((await board.current(60_000)).items, services.status.allSnapshots())
 
@@ -217,7 +217,7 @@ app.whenReady().then(async () => {
   // Reuse the port a paired phone already knows, so reconnecting doesn't need
   // the QR again. Same trick as status-endpoint.json.
   await startCompanion()
-  const ipc = registerIpc(services, windows)
+  const ipc = registerIpc(services, windows, prepareUpdateQuit)
   windows.hooks = {
     make: makeWindow,
     disposeTabs: ipc.disposeTabs,

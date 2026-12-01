@@ -49,7 +49,7 @@ You need the `claude` CLI on your `PATH`.
 
 - `⌘T` opens a terminal in your home folder, `⌘O` in a folder you pick.
 - A tab is named after its folder: the shell's current one (follows `cd`, zsh only), or the
-  session's folder while `claude` runs. Rename it from its right-click menu, tint it with `/color`.
+  session's folder while `claude` runs. Rename it from its right-click menu, tint it with `/ct-color`.
 - The dot on a tab shows its state:
 
   | Dot          | Meaning                                                                              |
@@ -80,26 +80,28 @@ Settings (or ⌘K → **Use the prompt box**) for an editor under the terminal:
 - `/` completes slash commands: Claude Code's own, your commands, skills and plugins, and the
   app's own commands:
 
-  | Command       | What it does                                                              |
-  | ------------- | ------------------------------------------------------------------------- |
-  | `/color`      | tint the tab (`/color orange`)                                            |
-  | `/switch`     | switch to a local branch and rename the session to match                  |
-  | `/npm`        | list the project's npm scripts; `Enter` runs one, `Tab` lets you add args |
-  | `/add-file`   | create a file (`/add-file docs/plan.md`) and open it in the file window   |
-  | `/add-dir`    | add a folder to the session, completed one level at a time                |
-  | `/remove-dir` | take an added folder back out of the tab                                  |
+  | Command          | What it does                                                               |
+  | ---------------- | -------------------------------------------------------------------------- |
+  | `/ct-color`      | tint the tab (`/ct-color orange`)                                          |
+  | `/ct-switch`     | switch to a local branch and rename the session to match                   |
+  | `/ct-npm`        | list the project's npm scripts; `Enter` runs one, `Tab` lets you add args  |
+  | `/ct-add-file`   | create a file (`/ct-add-file docs/plan.md`) and open it in the file window |
+  | `/add-dir`       | add a folder to the session, completed one level at a time                 |
+  | `/ct-remove-dir` | take an added folder back out of the tab                                   |
+  | `/ct-spell`      | spelling languages, or grammar in the docs editor                          |
+  | `/ct-update`     | update claude-term to its newest release; it restarts and your tabs reopen |
 
-  `/switch`, `/npm` and `/add-file` also reach the tab's added folders: branches and scripts
-  there complete as `repo:branch` / `repo:script` (`/switch mmxlib:main`), and `/add-file`
+  `/ct-switch`, `/ct-npm` and `/ct-add-file` also reach the tab's added folders: branches and scripts
+  there complete as `repo:branch` / `repo:script` (`/ct-switch mmxlib:main`), and `/ct-add-file`
   offers each added folder as a starting point.
 
-  Without the box, `/color`, `/add-file`, `/switch`, `/npm` and `/remove-dir` are Claude Code
+  Without the box, `/ct-color`, `/ct-add-file`, `/ct-switch`, `/ct-npm` and `/ct-remove-dir` are Claude Code
   slash commands (from the app's term-bridge mod), with the same argument completion. So is
-  `/pickup MTX-…`: it completes your open tickets and the folder's to-do list with their titles,
-  then does what **Start Branch** in the Jira dropdown does. `/claudia-status`,
-  `/claudia-waiting` and `/claudia-board` ask [Claudia](https://github.com/RobCvdV/ai-face),
+  `/ct-pickup MTX-…`: it completes your open tickets and the folder's to-do list with their titles,
+  then does what **Start Branch** in the Jira dropdown does. `/ct-claudia-status`,
+  `/ct-claudia-waiting` and `/ct-claudia-board` ask [Claudia](https://github.com/RobCvdV/ai-face),
   when she is paired, to tell you where this session is at, which sessions are waiting for
-  you, or what on the Work board needs you. `/summon-claudia` starts her installed app
+  you, or what on the Work board needs you. `/ct-summon-claudia` starts her installed app
   (`away` sends her off), as do **Summon Claudia** and **Send Claudia Away** in the app
   menu; `CLAUDIA_DIR` runs her from a checkout instead.
 

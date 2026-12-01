@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { completeModCommand, runModCommand, type ModCommandDeps } from './mod-commands'
+import {
+  completeModCommand,
+  MOD_COMMANDS,
+  runModCommand,
+  type ModCommandDeps
+} from './mod-commands'
 
 function deps(over: Partial<ModCommandDeps> = {}): ModCommandDeps {
   return {
@@ -28,95 +33,110 @@ function deps(over: Partial<ModCommandDeps> = {}): ModCommandDeps {
     extraDirs: () => [{ name: 'mmxlib', path: '/dev/mmxlib' }],
     askClaudia: vi.fn(() => 1),
     summonClaudia: vi.fn(async (away: boolean) => (away ? 'gone' : 'coming')),
+    update: vi.fn(async () => 'Up to date: v1.69.0.'),
     ...over
   }
 }
 
 describe('runModCommand', () => {
-  it('/color tints the tab', async () => {
+  it('/ct-color tints the tab', async () => {
     const d = deps()
-    expect(await runModCommand(d, 't', 'color', ' Orange ')).toEqual({ text: 'Tab color: orange' })
+    expect(await runModCommand(d, 't', 'ct-color', ' Orange ')).toEqual({
+      text: 'Tab color: orange'
+    })
     expect(d.setColor).toHaveBeenCalledWith('t', 'orange')
   })
 
-  it('/add-file creates and opens the file, or says why not', async () => {
+  it('/ct-add-file creates and opens the file, or says why not', async () => {
     const d = deps()
-    expect((await runModCommand(d, 't', 'add-file', 'docs/a.md')).text).toBe('Created docs/a.md')
+    expect((await runModCommand(d, 't', 'ct-add-file', 'docs/a.md')).text).toBe('Created docs/a.md')
     expect(d.openInEditor).toHaveBeenCalledWith('t', '/p/docs/a.md')
     const failing = deps({ createFile: async () => ({ ok: false, error: 'exists' }) })
-    expect((await runModCommand(failing, 't', 'add-file', 'a.md')).text).toBe('exists')
+    expect((await runModCommand(failing, 't', 'ct-add-file', 'a.md')).text).toBe('exists')
     expect(
-      (await runModCommand(deps({ createFile: async () => null }), 't', 'add-file', 'a')).text
+      (await runModCommand(deps({ createFile: async () => null }), 't', 'ct-add-file', 'a')).text
     ).toBe('Not created.')
   })
 
-  it('/switch tells the model its files may have changed', async () => {
-    const r = await runModCommand(deps(), 't', 'switch', 'feature/x')
+  it('/ct-switch tells the model its files may have changed', async () => {
+    const r = await runModCommand(deps(), 't', 'ct-switch', 'feature/x')
     expect(r.text).toBe('Switched to feature/x')
     expect(r.context).toContain('re-read before editing')
   })
 
-  it('/npm types the run line, params kept, to finish and send', async () => {
+  it('/ct-npm types the run line, params kept, to finish and send', async () => {
     const d = deps()
-    await runModCommand(d, 't', 'npm', 'test --watch')
+    await runModCommand(d, 't', 'ct-npm', 'test --watch')
     expect(d.type).toHaveBeenCalledWith('t', '!npm run test --watch ')
   })
 
-  it('/pickup starts the ticket and hands the session its prompt', async () => {
+  it('/ct-pickup starts the ticket and hands the session its prompt', async () => {
     const d = deps()
-    const r = await runModCommand(d, 't', 'pickup', 'mtx-12')
+    const r = await runModCommand(d, 't', 'ct-pickup', 'mtx-12')
     expect(d.pickup).toHaveBeenCalledWith('t', 'MTX-12')
     expect(d.submit).toHaveBeenCalledWith('t', 'Look at MTX-12')
     expect(r.text).toBe('Created bugfix/MTX-12-fix-the-login')
-    expect((await runModCommand(d, 't', 'pickup', 'login')).text).toMatch(/^Usage/)
+    expect((await runModCommand(d, 't', 'ct-pickup', 'login')).text).toMatch(/^Usage/)
   })
 
   it('/claudia-* asks Claudia, or says she is not there', async () => {
     const d = deps()
-    expect(await runModCommand(d, 't', 'claudia-waiting', '')).toEqual({ text: 'Asked Claudia.' })
+    expect(await runModCommand(d, 't', 'ct-claudia-waiting', '')).toEqual({
+      text: 'Asked Claudia.'
+    })
     expect(d.askClaudia).toHaveBeenCalledWith('t', 'waiting')
     const none = deps({ askClaudia: () => 0 })
-    expect((await runModCommand(none, 't', 'claudia-status', '')).text).toBe(
+    expect((await runModCommand(none, 't', 'ct-claudia-status', '')).text).toBe(
       "Claudia isn't connected."
     )
   })
 
-  it('/summon-claudia starts her, or sends her away', async () => {
+  it('/ct-update installs the newest claude-term, and says what happened', async () => {
     const d = deps()
-    expect((await runModCommand(d, 't', 'summon-claudia', '')).text).toBe('coming')
-    expect((await runModCommand(d, 't', 'summon-claudia', 'away')).text).toBe('gone')
+    expect(await runModCommand(d, 't', 'ct-update', '')).toEqual({ text: 'Up to date: v1.69.0.' })
+    expect(d.update).toHaveBeenCalled()
+  })
+
+  it("names every command /ct-…, so Claude Code's own can't hide one", () => {
+    for (const c of MOD_COMMANDS) expect(c.name).toMatch(/^ct-/)
+  })
+
+  it('/ct-summon-claudia starts her, or sends her away', async () => {
+    const d = deps()
+    expect((await runModCommand(d, 't', 'ct-summon-claudia', '')).text).toBe('coming')
+    expect((await runModCommand(d, 't', 'ct-summon-claudia', 'away')).text).toBe('gone')
     expect(d.summonClaudia).toHaveBeenCalledWith(true)
-    expect((await runModCommand(d, 't', 'summon-claudia', 'now')).text).toMatch(/^Usage/)
+    expect((await runModCommand(d, 't', 'ct-summon-claudia', 'now')).text).toMatch(/^Usage/)
   })
 
   it('asks for the argument when it is missing', async () => {
-    expect((await runModCommand(deps(), 't', 'switch', '  ')).text).toMatch(/^Usage/)
+    expect((await runModCommand(deps(), 't', 'ct-switch', '  ')).text).toMatch(/^Usage/)
   })
 })
 
 describe('completeModCommand', () => {
   it('completes branches, scripts, folders and colors', async () => {
     const d = deps()
-    expect((await completeModCommand(d, 't', 'switch', 'ma')).map((s) => s.text)).toEqual([
+    expect((await completeModCommand(d, 't', 'ct-switch', 'ma')).map((s) => s.text)).toEqual([
       'main',
       'lib:dev'
     ])
-    expect((await completeModCommand(d, 't', 'npm', 't'))[0]).toMatchObject({
+    expect((await completeModCommand(d, 't', 'ct-npm', 't'))[0]).toMatchObject({
       text: 'test',
       description: 'vitest'
     })
-    expect((await completeModCommand(d, 't', 'add-file', 'mm')).map((s) => s.text)).toEqual([
+    expect((await completeModCommand(d, 't', 'ct-add-file', 'mm')).map((s) => s.text)).toEqual([
       'src/',
       'docs/',
       '/dev/mmxlib/'
     ])
-    expect(await completeModCommand(d, 't', 'pickup', 'mtx-3')).toEqual([
+    expect(await completeModCommand(d, 't', 'ct-pickup', 'mtx-3')).toEqual([
       { text: 'MTX-345', description: 'Crash on start · To Do' }
     ])
-    expect((await completeModCommand(d, 't', 'pickup', 'login')).map((s) => s.text)).toEqual([
+    expect((await completeModCommand(d, 't', 'ct-pickup', 'login')).map((s) => s.text)).toEqual([
       'MTX-12'
     ])
-    expect((await completeModCommand(d, 't', 'color', 'o')).map((s) => s.text)).toEqual([
+    expect((await completeModCommand(d, 't', 'ct-color', 'o')).map((s) => s.text)).toEqual([
       'orange',
       'off'
     ])

@@ -38,7 +38,7 @@ function extraRepoFolders(status: TabStatus | null, cwd: string): { path: string
     .map((r) => ({ path: r.root, name: nameOf(r.root) }))
 }
 
-/** `/switch` picks across the workspace: `cwd`'s branches bare, each extra
+/** `/ct-switch` picks across the workspace: `cwd`'s branches bare, each extra
  *  repo's as `repo:branch`. */
 export async function workspaceBranchChoices(
   status: TabStatus | null,
@@ -68,7 +68,7 @@ export async function workspaceBranchChoices(
   )
 }
 
-/** Where a `/switch` argument points: `repo:branch` into an extra repo, else `cwd`.
+/** Where a `/ct-switch` argument points: `repo:branch` into an extra repo, else `cwd`.
  *  Git ref names can't contain `:`, so the prefix is never part of a branch. */
 export function resolveSwitchTarget(
   status: TabStatus | null,

@@ -60,9 +60,18 @@ export interface AppCommand {
   run: (ctx: AppCommandCtx) => boolean | Promise<boolean>
 }
 
+/** All /ct-…, so none is hidden behind a Claude Code command of the same name. */
 export const APP_COMMANDS: AppCommand[] = [
   {
-    name: 'add-file',
+    name: 'ct-update',
+    description: 'Update claude-term to its newest release: it restarts, your tabs reopen',
+    run: () => {
+      void window.claudeTerm.installUpdate()
+      return true
+    }
+  },
+  {
+    name: 'ct-add-file',
     description: 'Create a file (any text format) and open it in the docs editor',
     hint: '<folder/name>',
     complete: completeWorkspaceDir,
@@ -80,7 +89,7 @@ export const APP_COMMANDS: AppCommand[] = [
     }
   },
   {
-    name: 'remove-dir',
+    name: 'ct-remove-dir',
     description: 'Drop an extra folder from this tab (Claude keeps it until restart)',
     hint: '<folder>',
     runOnPick: true,
@@ -102,7 +111,7 @@ export const APP_COMMANDS: AppCommand[] = [
     }
   },
   {
-    name: 'color',
+    name: 'ct-color',
     description: 'Tint this tab (a color name, #rrggbb, or "off")',
     hint: '<color>',
     validate: (arg) => /^\S+$/.test(arg),
@@ -112,7 +121,7 @@ export const APP_COMMANDS: AppCommand[] = [
     }
   },
   {
-    name: 'switch',
+    name: 'ct-switch',
     description: 'Switch git branch, here or in an added repo (repo:branch)',
     hint: '<[repo:]branch>',
     runOnPick: true,
@@ -138,7 +147,7 @@ export const APP_COMMANDS: AppCommand[] = [
     }
   },
   {
-    name: 'npm',
+    name: 'ct-npm',
     description: 'Run an npm script (one folder deep, added folders as repo:script)',
     hint: '<[repo:]script>',
     runOnPick: true,
@@ -161,7 +170,7 @@ export const APP_COMMANDS: AppCommand[] = [
     }
   },
   {
-    name: 'spell',
+    name: 'ct-spell',
     description: 'Text checking: spelling languages, or grammar in the docs editor',
     hint: '<off|en|nl|en+nl|grammar>',
     runOnPick: true,
@@ -243,7 +252,7 @@ export function getArgCompleter(name: string): ArgCompleter | undefined {
 export function picksAndRuns(line: string): boolean {
   const m = /^\/(\S+)(?:\s|$)/.exec(line.trim())
   if (!m) return false
-  // intercepted app commands (e.g. /switch) run on Enter; dir picks descend
+  // intercepted app commands (e.g. /ct-switch) run on Enter; dir picks descend
   return !!getAppCommand(m[1])?.runOnPick
 }
 

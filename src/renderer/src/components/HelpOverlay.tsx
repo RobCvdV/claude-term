@@ -86,7 +86,7 @@ function HowTo(): React.JSX.Element {
       <section>
         <h3>Prompt box</h3>
         <Keys k="Enter">Send — ⇧Enter for a newline</Keys>
-        <Keys k="/">Slash commands (Claude&apos;s + app commands like /color, /switch)</Keys>
+        <Keys k="/">Slash commands (Claude&apos;s + app commands like /ct-color, /ct-switch)</Keys>
         <Keys k="@">File mentions with fuzzy completion</Keys>
         <Keys k="↑ ↓">Prompt history</Keys>
         <Keys k="Tab">Run Claude&apos;s grayed-out suggestion</Keys>
@@ -230,18 +230,18 @@ function Guide(): React.JSX.Element {
           <code>⌘.</code> on an underlined word lists fixes and “Add to dictionary”), and completion
           popups for <code>/</code> commands (Claude&apos;s own, your plugins, and app-local ones)
           and <code>@</code> file mentions fed by the project&apos;s git files. App commands run
-          inside the app — <code>/color orange</code> tints the tab, <code>/switch</code> completes
-          local branches and renames the session to match, <code>/npm</code> lists the
+          inside the app — <code>/ct-color orange</code> tints the tab, <code>/ct-switch</code>{' '}
+          completes local branches and renames the session to match, <code>/ct-npm</code> lists the
           project&apos;s npm scripts (root + one folder deep) — Enter runs one, Tab fills{' '}
-          <code>!npm run …</code> to add params — <code>/add-file</code> completes folders and
-          creates the file you name at the end (<code>/add-file docs/plan.md</code>, any extension
-          or none; folders in the path that don&apos;t exist yet are created once you confirm),
-          opening it in the docs editor. All three reach the tab&apos;s added folders too:{' '}
-          <code>/switch</code> and <code>/npm</code> list them as <code>repo:branch</code> /{' '}
+          <code>!npm run …</code> to add params — <code>/ct-add-file</code> completes folders and
+          creates the file you name at the end (<code>/ct-add-file docs/plan.md</code>, any
+          extension or none; folders in the path that don&apos;t exist yet are created once you
+          confirm), opening it in the docs editor. All three reach the tab&apos;s added folders too:{' '}
+          <code>/ct-switch</code> and <code>/ct-npm</code> list them as <code>repo:branch</code> /{' '}
           <code>repo:script</code> (type the folder name to narrow to it), and{' '}
-          <code>/add-file</code> offers each added folder as a starting point. And{' '}
-          <code>/add-dir</code> completes directories — <code>/remove-dir</code> takes one back out
-          of the tab, completing the extra folders it currently has (the folder chip&apos;s
+          <code>/ct-add-file</code> offers each added folder as a starting point. And{' '}
+          <code>/add-dir</code> completes directories — <code>/ct-remove-dir</code> takes one back
+          out of the tab, completing the extra folders it currently has (the folder chip&apos;s
           right-click menu does the same). When Claude shows a grayed-out suggested next prompt in
           the terminal, <b>Tab</b> in the empty box runs it.
         </p>
@@ -251,14 +251,17 @@ function Guide(): React.JSX.Element {
           a text field, <code>⇧</code> with them selects, and pasting an image attaches it. Turn{' '}
           <i>Type prompts in the prompt box</i> on in Settings (or ⌘K → <i>Use the prompt box</i>)
           for the box and its extras: spell check and image chips. The app commands —{' '}
-          <code>/color</code>, <code>/add-file</code>, <code>/switch</code>, <code>/npm</code>,{' '}
-          <code>/remove-dir</code> — work in Claude Code too, with their completion, and{' '}
-          <code>/pickup</code> completes your tickets by key or title and starts on one as Start
-          Branch does. With Claudia paired, <code>/claudia-status</code> has her say where this
-          session is at, <code>/claudia-waiting</code> which sessions are waiting for you, and{' '}
-          <code>/claudia-board</code> what on the Work board needs you. <code>/summon-claudia</code>{' '}
-          starts or restarts her (<code>away</code> sends her off), as do <i>Summon Claudia</i> and{' '}
-          <i>Send Claudia Away</i> in the app menu.
+          <code>/ct-color</code>, <code>/ct-add-file</code>, <code>/ct-switch</code>,{' '}
+          <code>/ct-npm</code>, <code>/ct-remove-dir</code> — work in Claude Code too, with their
+          completion, and <code>/ct-pickup</code> completes your tickets by key or title and starts
+          on one as Start Branch does. With Claudia paired, <code>/ct-claudia-status</code> has her
+          say where this session is at, <code>/ct-claudia-waiting</code> which sessions are waiting
+          for you, and <code>/ct-claudia-board</code> what on the Work board needs you.{' '}
+          <code>/ct-summon-claudia</code> starts her (<code>away</code> sends her off), as do{' '}
+          <i>Summon Claudia</i> and <i>Send Claudia Away</i> in the app menu.{' '}
+          <code>/ct-update</code> installs the newest claude-term; it restarts and your tabs reopen.
+          All of the app&apos;s own commands start with <code>/ct-</code>, so Claude Code&apos;s
+          commands never hide one.
         </p>
       </section>
       <section>

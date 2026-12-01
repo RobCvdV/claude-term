@@ -18,7 +18,7 @@ const MAX_SUGGESTIONS = 6
 const CACHE_MAX = 20000
 
 export interface SpellConfig {
-  /** master switch (`/spell off`) — covers spelling AND grammar */
+  /** master switch (`/ct-spell off`) — covers spelling AND grammar */
   enabled: boolean
   /** dictionaries to check against; empty means no spell checking */
   langs: SpellLang[]
@@ -66,7 +66,7 @@ export function getSpellConfig(): SpellConfig {
   return { enabled: config.enabled, langs: [...config.langs], grammar: config.grammar }
 }
 
-/** One-liner for the `/spell` command's menu ("on — en+nl"). */
+/** One-liner for the `/ct-spell` command's menu ("on — en+nl"). */
 export function describeSpellConfig(): string {
   if (!config.enabled) return 'off'
   return config.langs.length ? `on — ${config.langs.join('+')}` : 'words off'
@@ -76,7 +76,7 @@ const listeners = new Set<() => void>()
 
 /**
  * Run `listener` whenever the config changes — here or in the other window. The
- * prompt box's EN/NL chip, the `/spell` command and the docs window all write
+ * prompt box's EN/NL chip, the `/ct-spell` command and the docs window all write
  * the same setting, so they all have to hear about each other's edits.
  */
 export function onSpellConfigChange(listener: () => void): () => void {
@@ -106,7 +106,7 @@ function applyConfig(): void {
 }
 
 // The main window and the docs window are separate documents on one origin, so
-// localStorage `storage` events are how a `/spell` (or chip) change in one
+// localStorage `storage` events are how a `/ct-spell` (or chip) change in one
 // reaches the other.
 window.addEventListener('storage', (e) => {
   if (e.key !== CONFIG_KEY && e.key !== WORDS_KEY) return

@@ -269,7 +269,7 @@ export function useFileEditor<E extends { path: string }>(spec: FileEditorSpec<E
     }
     // Recreated only when the editor appears, the file changes, or its text
     // finally arrives — never on a content/draft change, which flow FROM the
-    // editor. A window that opens straight into editing (/add-file) beats the
+    // editor. A window that opens straight into editing (/ct-add-file) beats the
     // read, so `contentReady` is what mounts it in that case.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, selected?.path, contentReady])

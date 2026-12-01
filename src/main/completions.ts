@@ -307,7 +307,7 @@ function isSubsequence(needle: string, haystack: string): boolean {
   return i === needle.length
 }
 
-// ---- /switch branch completions ----
+// ---- /ct-switch branch completions ----
 
 const BRANCH_CACHE_TTL_MS = 10_000
 const branchCache = new Map<string, { at: number; branches: BranchRef[] }>()
@@ -379,13 +379,13 @@ export async function listBranchRefs(cwd: string): Promise<BranchRef[]> {
   return branches
 }
 
-/** Just the names, for the `/switch` picker. */
+/** Just the names, for the `/ct-switch` picker. */
 export async function listAllBranches(cwd: string): Promise<string[]> {
   return (await listBranchRefs(cwd)).map((b) => b.name)
 }
 
 /**
- * Branches for the `/switch` picker. Matches the query as a SUBSTRING (not just
+ * Branches for the `/ct-switch` picker. Matches the query as a SUBSTRING (not just
  * a prefix) so a bare ticket number like "10302" finds "feature/MTX-10302-foo".
  */
 export async function listBranches(cwd: string, query: string, limit = 30): Promise<string[]> {
