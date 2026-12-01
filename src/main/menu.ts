@@ -115,7 +115,7 @@ export function installAppMenu(
   onShowHelp: (section: HelpSection) => void,
   win: WindowActions,
   onShowSettings: () => void,
-  /** Claudia's (re)start and send-away, when she is on this Mac */
+  /** Claudia's start and send-away; she runs on a Mac only */
   claudia: { summon: () => void; dismiss: () => void } | null
 ): void {
   const settingsItem: MenuItemConstructorOptions = {

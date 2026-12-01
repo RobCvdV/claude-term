@@ -263,6 +263,32 @@ describe('CompanionHub', () => {
     })
   })
 
+  it('tells every device that signs in which assistants are here', () => {
+    const { server } = setup()
+    server.onReady('d2', 'phone')
+    expect(server.sent).toContainEqual({
+      deviceId: 'd2',
+      frame: { type: 'assistants', assistants: [] }
+    })
+  })
+
+  it('passes on where Claudia listens, once per change, until her socket goes', () => {
+    const { hub, server } = setup()
+    const seen: unknown[] = []
+    hub.onAssistants = (a) => seen.push(a)
+    const claudia = { app: 'claudia', port: 7438, version: '0.1.0', channel: 'dev' as const }
+    server.onFrame('claudia', { type: 'assistant', assistant: claudia } as never)
+    server.onFrame('claudia', { type: 'assistant', assistant: claudia } as never)
+    expect(server.broadcasts).toEqual([{ type: 'assistants', assistants: [claudia] }])
+    expect(hub.assistantList()).toEqual([claudia])
+
+    server.onGone('phone')
+    expect(server.broadcasts).toHaveLength(1)
+    server.onGone('claudia')
+    expect(server.broadcasts.at(-1)).toEqual({ type: 'assistants', assistants: [] })
+    expect(seen).toEqual([[claudia], []])
+  })
+
   it('answers a session list request', () => {
     const { server } = setup()
     server.onFrame('d1', { type: 'sessions' } as never)

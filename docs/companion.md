@@ -88,3 +88,6 @@ or a session ends.
   and you're away. The host passes its title and line on unread, to every other phone, under
   the same focused-app rule and a 10-second cooldown per device; `topic` and `id` ride along
   in the push's data so the app can fetch the rest from that device.
+- An assistant app says where phones reach it (`assistant`, protocol 0.13): Claudia sends her
+  phone link's port, version and channel once the host's `assistants` list shows it knows the
+  frame. The host passes the list on to every device on sign-in and when it changes.
