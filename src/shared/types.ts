@@ -778,8 +778,8 @@ export interface AppSettings {
   tabKeysPerWindow: boolean
   /** reopen windows where they were; off when a window manager places them */
   restoreWindowBounds: boolean
-  /** hold off system sleep while a session works */
-  keepAwake: boolean
+  /** hold off system sleep until then (epoch ms), set by /ct-awake */
+  awakeUntil: number | null
   /** poll Jenkins / CircleCI / Actions for build state, and Device Farm for e2e runs */
   ciPolling: boolean
   /** a PR'd branch this many commits behind main gets flagged */

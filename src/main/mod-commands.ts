@@ -1,6 +1,7 @@
 import { relative } from 'path'
 import type { CreateDocResult, NpmScript, StartTicketResult, TabId } from '../shared/types'
 import { npmRunLine, scriptKey } from '../shared/npm-script'
+import { describeUntil, parseAwakeUntil } from '../shared/awake'
 
 /**
  * claude-term's own commands, all /ct-…, so none is hidden behind a Claude Code
@@ -50,6 +51,9 @@ export interface ModCommandDeps {
   summonClaudia(away: boolean): Promise<string>
   /** install the newest claude-term, restarting it; what happens */
   update(): Promise<string>
+  /** until when the Mac is kept awake; null when it isn't */
+  awakeUntil(): number | null
+  setAwakeUntil(until: number | null): void
 }
 
 export const MOD_COMMANDS = [
@@ -104,6 +108,11 @@ export const MOD_COMMANDS = [
     hint: ''
   },
   {
+    name: 'ct-awake',
+    description: 'Keep the Mac awake until a time (19:00, 2h), "off" lets it sleep',
+    hint: '<19:00|2h|off>'
+  },
+  {
     name: 'ct-pickup',
     description: 'Start on a Jira ticket: its branch, assigned to you in Active, and a first look',
     hint: '<ticket>'
@@ -115,6 +124,16 @@ const TICKET_RE = /^[A-Z][A-Z0-9]+-\d+$/
 const MAX_TICKETS = 30
 
 const COLORS = ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink', 'off']
+
+/** The next three whole hours, a few spans, and off. */
+function awakeChoices(now: Date): ModSuggestion[] {
+  const hours = [1, 2, 3].map((n) => `${String((now.getHours() + n) % 24).padStart(2, '0')}:00`)
+  return [
+    ...hours.map((text) => ({ text })),
+    ...['1h', '2h', '4h'].map((text) => ({ text, description: 'from now' })),
+    { text: 'off', description: 'let the Mac sleep now' }
+  ]
+}
 
 export async function runModCommand(
   deps: ModCommandDeps,
@@ -180,6 +199,17 @@ export async function runModCommand(
     }
     case 'ct-update':
       return { text: await deps.update() }
+    case 'ct-awake': {
+      if (arg.toLowerCase() === 'off') {
+        deps.setAwakeUntil(null)
+        return { text: 'The Mac may sleep again.' }
+      }
+      const until = arg ? parseAwakeUntil(arg) : deps.awakeUntil()
+      if (arg && !until) return { text: 'Usage: /ct-awake <19:00 | 2h | 90m | off>' }
+      if (!until) return { text: 'Not keeping the Mac awake. /ct-awake 19:00 or 2h sets a time.' }
+      if (arg) deps.setAwakeUntil(until)
+      return { text: `Keeping the Mac awake until ${describeUntil(until)}.` }
+    }
     case 'ct-remove-dir': {
       if (!arg) return { text: 'Usage: /ct-remove-dir <folder>' }
       const res = deps.removeDir(tabId, arg)
@@ -200,6 +230,8 @@ export async function completeModCommand(
   switch (name) {
     case 'ct-color':
       return COLORS.filter((c) => c.startsWith(q)).map((text) => ({ text }))
+    case 'ct-awake':
+      return awakeChoices(new Date()).filter((c) => c.text.startsWith(q))
     case 'ct-add-file': {
       const local = (await deps.dirs(tabId, query)).map((d) => ({ text: d }))
       if (query.includes('/')) return local

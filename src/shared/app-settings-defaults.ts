@@ -3,7 +3,7 @@ import type { AppSettings, AppSettingsPatch } from './types'
 export const SETTINGS_DEFAULTS: AppSettings = {
   tabKeysPerWindow: true,
   restoreWindowBounds: true,
-  keepAwake: true,
+  awakeUntil: null,
   ciPolling: true,
   behindThreshold: 20,
   reviewQueue: true,

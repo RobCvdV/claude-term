@@ -34,6 +34,8 @@ function deps(over: Partial<ModCommandDeps> = {}): ModCommandDeps {
     askClaudia: vi.fn(() => 1),
     summonClaudia: vi.fn(async (away: boolean) => (away ? 'gone' : 'coming')),
     update: vi.fn(async () => 'Up to date: v1.69.0.'),
+    awakeUntil: () => null,
+    setAwakeUntil: vi.fn(),
     ...over
   }
 }
@@ -89,6 +91,33 @@ describe('runModCommand', () => {
     expect((await runModCommand(none, 't', 'ct-claudia-status', '')).text).toBe(
       "Claudia isn't connected."
     )
+  })
+
+  it('/ct-awake sets, tells and ends the time the Mac stays awake', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 2, 10, 59))
+    const d = deps()
+    expect(await runModCommand(d, 't', 'ct-awake', '19:00')).toEqual({
+      text: 'Keeping the Mac awake until 19:00.'
+    })
+    expect(d.setAwakeUntil).toHaveBeenCalledWith(new Date(2026, 11, 2, 19, 0).getTime())
+    expect(await runModCommand(d, 't', 'ct-awake', 'off')).toEqual({
+      text: 'The Mac may sleep again.'
+    })
+    expect(d.setAwakeUntil).toHaveBeenLastCalledWith(null)
+    expect((await runModCommand(d, 't', 'ct-awake', 'soon')).text).toMatch(/^Usage/)
+    expect((await runModCommand(d, 't', 'ct-awake', '')).text).toMatch(/^Not keeping/)
+    const later = new Date(2026, 11, 3, 1, 30).getTime()
+    expect(await runModCommand(deps({ awakeUntil: () => later }), 't', 'ct-awake', '')).toEqual({
+      text: 'Keeping the Mac awake until tomorrow 01:30.'
+    })
+    expect((await completeModCommand(d, 't', 'ct-awake', '1')).map((s) => s.text)).toEqual([
+      '11:00',
+      '12:00',
+      '13:00',
+      '1h'
+    ])
+    vi.useRealTimers()
   })
 
   it('/ct-update installs the newest claude-term, and says what happened', async () => {

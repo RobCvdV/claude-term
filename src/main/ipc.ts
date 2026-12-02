@@ -209,15 +209,16 @@ export function createServices(windows: TerminalWindows): AppServices {
     // deadlocked pairing in the first place.
   })
 
-  // Sleeping mid-turn stops the work (and strands a phone waiting on it), so the
-  // Mac stays awake while any session works, and 10 minutes after.
-  const keepAwake = new KeepAwake({
-    start: () => powerSaveBlocker.start('prevent-app-suspension'),
-    stop: (id) => powerSaveBlocker.stop(id)
-  })
-  const updateSleepBlocker = (): void =>
-    appSettings().keepAwake ? keepAwake.update(status.busyCount() > 0) : keepAwake.release()
-  onAppSettings(() => updateSleepBlocker())
+  // Awake only until the time /ct-awake set; kept in settings so a restart resumes it.
+  const keepAwake = new KeepAwake(
+    {
+      start: () => powerSaveBlocker.start('prevent-app-suspension'),
+      stop: (id) => powerSaveBlocker.stop(id)
+    },
+    () => setAppSettings({ awakeUntil: null })
+  )
+  keepAwake.hold(appSettings().awakeUntil)
+  onAppSettings((s) => keepAwake.hold(s.awakeUntil))
   const releaseSleepBlocker = (): void => keepAwake.release()
 
   // Only the renderer's xterm knows what is on a tab's screen, so asking is a
@@ -265,7 +266,6 @@ export function createServices(windows: TerminalWindows): AppServices {
         .map((d) => ({ deviceId: d.deviceId, token: d.pushToken as string })),
     pairedCount: () => devices.list().length,
     screen: (tabId) => screens.request(tabId),
-    onChanged: updateSleepBlocker,
     tabTitle: (tabId) => windows.titleOf(tabId),
     focusTab: (tabId) => windows.activate(tabId)
   })
@@ -431,7 +431,6 @@ export function createServices(windows: TerminalWindows): AppServices {
     sendPanels('status:update', tabStatus)
     hub.publishStatus(tabStatus)
     work.observe(tabStatus)
-    updateSleepBlocker()
   }
   status.onAttention = (tabId, hookEvent) => {
     send('tab:attention', tabId, hookEvent)
@@ -1367,6 +1366,11 @@ export function registerIpc(
     askClaudia: (tabId, ask) => services.hub.ask(ask, tabId),
     summonClaudia: (away) => summonClaudia(away),
     update: () => updateNow(prepareUpdateQuit),
+    awakeUntil: () => {
+      const until = appSettings().awakeUntil
+      return until && until > Date.now() ? until : null
+    },
+    setAwakeUntil: (until) => void setAppSettings({ awakeUntil: until }),
     // after the command's own output is drawn, so the `!` lands on an empty prompt
     type: (tabId, text) => setTimeout(() => ptys.write(tabId, text), TYPE_AFTER_COMMAND_MS),
     submit: (tabId, text) =>

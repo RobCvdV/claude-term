@@ -259,7 +259,9 @@ function Guide(): React.JSX.Element {
           for you, and <code>/ct-claudia-board</code> what on the Work board needs you.{' '}
           <code>/ct-summon-claudia</code> starts her (<code>away</code> sends her off), as do{' '}
           <i>Summon Claudia</i> and <i>Send Claudia Away</i> in the app menu.{' '}
-          <code>/ct-update</code> installs the newest claude-term; it restarts and your tabs reopen.
+          <code>/ct-update</code> installs the newest claude-term; it restarts and your tabs reopen.{' '}
+          <code>/ct-awake 19:00</code> (or <code>2h</code>) keeps the Mac awake until then, and{' '}
+          <code>/ct-awake off</code> lets it sleep again; nothing else in the app holds it awake.
           All of the app&apos;s own commands start with <code>/ct-</code>, so Claude Code&apos;s
           commands never hide one.
         </p>
