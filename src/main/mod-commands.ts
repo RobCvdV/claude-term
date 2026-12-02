@@ -125,9 +125,12 @@ const MAX_TICKETS = 30
 
 const COLORS = ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink', 'off']
 
-/** The next three whole hours, a few spans, and off. */
+/** The next three whole hours at least 15 minutes away, a few spans, and off. */
 function awakeChoices(now: Date): ModSuggestion[] {
-  const hours = [1, 2, 3].map((n) => `${String((now.getHours() + n) % 24).padStart(2, '0')}:00`)
+  const first = now.getMinutes() >= 45 ? 2 : 1
+  const hours = [0, 1, 2].map(
+    (n) => `${String((now.getHours() + first + n) % 24).padStart(2, '0')}:00`
+  )
   return [
     ...hours.map((text) => ({ text })),
     ...['1h', '2h', '4h'].map((text) => ({ text, description: 'from now' })),

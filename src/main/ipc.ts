@@ -217,8 +217,11 @@ export function createServices(windows: TerminalWindows): AppServices {
     },
     () => setAppSettings({ awakeUntil: null })
   )
-  keepAwake.hold(appSettings().awakeUntil)
-  onAppSettings((s) => keepAwake.hold(s.awakeUntil))
+  // not before ready, and not in a duplicate instance that is quitting
+  void app.whenReady().then(() => {
+    keepAwake.hold(appSettings().awakeUntil)
+    onAppSettings((s) => keepAwake.hold(s.awakeUntil))
+  })
   const releaseSleepBlocker = (): void => keepAwake.release()
 
   // Only the renderer's xterm knows what is on a tab's screen, so asking is a

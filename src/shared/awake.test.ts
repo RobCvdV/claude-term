@@ -8,7 +8,6 @@ describe('parseAwakeUntil', () => {
   it('a clock time is its next occurrence', () => {
     expect(parseAwakeUntil('19:00', now)).toBe(at(2, 19, 0))
     expect(parseAwakeUntil('19.30', now)).toBe(at(2, 19, 30))
-    expect(parseAwakeUntil('19', now)).toBe(at(2, 19, 0))
     expect(parseAwakeUntil('2:00', now)).toBe(at(3, 2, 0))
     expect(parseAwakeUntil('10:59', now)).toBe(at(3, 10, 59))
   })
@@ -23,7 +22,7 @@ describe('parseAwakeUntil', () => {
   })
 
   it('anything else is not a time', () => {
-    for (const s of ['', 'soon', '24:00', '19:60', 'h', '2d', '-1h']) {
+    for (const s of ['', '2', '19', 'soon', '24:00', '19:60', 'h', '2d', '-1h']) {
       expect(parseAwakeUntil(s, now)).toBeNull()
     }
   })

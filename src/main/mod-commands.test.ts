@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   completeModCommand,
   MOD_COMMANDS,
@@ -95,7 +95,8 @@ describe('runModCommand', () => {
 
   it('/ct-awake sets, tells and ends the time the Mac stays awake', async () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 11, 2, 10, 59))
+    onTestFinished(() => void vi.useRealTimers())
+    vi.setSystemTime(new Date(2026, 11, 2, 10, 30))
     const d = deps()
     expect(await runModCommand(d, 't', 'ct-awake', '19:00')).toEqual({
       text: 'Keeping the Mac awake until 19:00.'
@@ -117,7 +118,13 @@ describe('runModCommand', () => {
       '13:00',
       '1h'
     ])
-    vi.useRealTimers()
+    vi.setSystemTime(new Date(2026, 11, 2, 10, 50))
+    expect((await completeModCommand(d, 't', 'ct-awake', '1')).map((s) => s.text)).toEqual([
+      '12:00',
+      '13:00',
+      '14:00',
+      '1h'
+    ])
   })
 
   it('/ct-update installs the newest claude-term, and says what happened', async () => {
