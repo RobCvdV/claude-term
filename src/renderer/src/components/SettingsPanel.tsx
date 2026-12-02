@@ -5,6 +5,7 @@ import type {
   IntegrationStatus,
   NotifyEvent
 } from '../../../shared/types'
+import { describeUntil } from '../../../shared/awake'
 import { useModalOverlay } from '../modal-overlay'
 import { JiraConnectBar } from './ActivityOverview'
 import { SpellToggle } from './SpellToggle'
@@ -92,6 +93,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.E
     void window.claudeTerm.setAppSettings(patch).then(setS)
   }
   const notifyOff = !s?.notify.enabled
+  const awakeUntil = s?.awakeUntil ?? null
 
   return (
     <div className="activity-backdrop" onMouseDown={onClose}>
@@ -216,10 +218,19 @@ export function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.E
                 label="Restore window positions"
               />
               <Toggle
-                on={s.keepAwake}
-                onChange={(keepAwake) => set({ keepAwake })}
-                label="Keep the Mac awake while a session works"
-                hint="and 10 minutes after"
+                on={!!awakeUntil}
+                disabled={!awakeUntil}
+                onChange={() => set({ awakeUntil: null })}
+                label={
+                  awakeUntil
+                    ? `Keep the Mac awake until ${describeUntil(awakeUntil)}`
+                    : 'Keep the Mac awake'
+                }
+                hint={
+                  awakeUntil
+                    ? 'untick to let it sleep now'
+                    : 'set a time with /ct-awake 19:00 or 2h'
+                }
               />
               <div className="settings-row">
                 <span>Spell check</span>

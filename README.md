@@ -90,6 +90,7 @@ Settings (or ⌘K → **Use the prompt box**) for an editor under the terminal:
   | `/ct-remove-dir` | take an added folder back out of the tab                                   |
   | `/ct-spell`      | spelling languages, or grammar in the docs editor                          |
   | `/ct-update`     | update claude-term to its newest release; it restarts and your tabs reopen |
+  | `/ct-awake`      | keep the Mac awake until a time (`/ct-awake 19:00`, `2h`); `off` ends it   |
 
   `/ct-switch`, `/ct-npm` and `/ct-add-file` also reach the tab's added folders: branches and scripts
   there complete as `repo:branch` / `repo:script` (`/ct-switch mmxlib:main`), and `/ct-add-file`
@@ -273,8 +274,8 @@ tokens are read from your login shell.
 - Tabs, windows, colours, titles, prompt drafts and history are saved. On launch every tab comes
   back and its Claude session is resumed in its own folder — background agents are re-attached,
   not restarted.
-- While any session is busy, and for 10 minutes after, the Mac won't idle-sleep. The display
-  still can, and closing the lid still sleeps.
+- `/ct-awake 19:00` (or `2h`) keeps the Mac from idle-sleeping until then, also across a restart;
+  `/ct-awake off` ends it. The display still can sleep, and closing the lid still sleeps.
 - If the shell itself exits, the tab offers **New shell** or **Close tab**.
 
 ### Phone companion
