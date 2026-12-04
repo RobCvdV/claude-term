@@ -141,9 +141,35 @@ async function phoneDecision(
   return null
 }
 
-function answersFor(questions: Question[], text: string): Record<string, string> {
-  const q = questions.find((x) => x.options?.some((o) => o.label === text)) ?? questions[0]
-  return q ? { [q.question]: text } : {}
+/**
+ * Spread one reply over the questions: a line that is one of a question's
+ * options answers that question, other lines fill the rest in order.
+ */
+export function answersFor(questions: Question[], text: string): Record<string, string> {
+  const lines = text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+  const byOption = (line: string, open: (q: Question) => boolean): Question | undefined =>
+    questions.find((q) => open(q) && q.options?.some((o) => o.label === line))
+  if (questions.length < 2 || lines.length < 2) {
+    const q = byOption(text.trim(), () => true) ?? questions[0]
+    return q ? { [q.question]: text } : {}
+  }
+  const answers: Record<string, string> = {}
+  const rest: string[] = []
+  for (const line of lines) {
+    const q = byOption(line, (x) => !(x.question in answers))
+    if (q) answers[q.question] = line
+    else rest.push(line)
+  }
+  const open = questions.filter((q) => !(q.question in answers))
+  rest.forEach((line, i) => {
+    // more lines than open questions: the extras stay with the last one
+    const q = open[Math.min(i, open.length - 1)] ?? questions[questions.length - 1]
+    answers[q.question] = q.question in answers ? `${answers[q.question]}\n${line}` : line
+  })
+  return answers
 }
 
 function isExpired(r: unknown): boolean {
