@@ -1,4 +1,4 @@
-import type { BoardKind, BoardLane, BoardPr, TabStatus, WorkItem } from './types'
+import type { BoardKind, BoardLane, BoardPr, BoardView, TabStatus, WorkItem } from './types'
 import { ticketStage, type TicketStage } from './work-rules'
 import { branchTicket } from './jira-labels'
 
@@ -15,6 +15,18 @@ export const BOARD_KINDS: { id: BoardKind; label: string }[] = [
   { id: 'review', label: 'Reviews' },
   { id: 'issue', label: 'Issues' }
 ]
+
+/** The board's view shows this card (lanes and the filter box aside); what it hides, no one hears about. */
+export function inView(
+  item: WorkItem,
+  view: Pick<BoardView, 'context' | 'hiddenKinds' | 'showHandedOff'>
+): boolean {
+  return (
+    !view.hiddenKinds.includes(item.kind) &&
+    (view.showHandedOff || !item.handedOff) &&
+    (view.context === 'all' || item.context === view.context)
+  )
+}
 
 /** Which column a card goes in: whose move it is, then how far along it is. */
 export function laneOf(item: WorkItem, session: TabStatus | null): BoardLane {
