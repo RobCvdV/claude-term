@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BoardPr, GitInfo, TabStatus, WorkItem } from './types'
 import {
+  inView,
   boardDrift,
   laneOf,
   matchesFilter,
@@ -186,5 +187,25 @@ describe('stepSelection', () => {
     expect(stepSelection(cols, 'd', 'left')).toBe('a')
     expect(stepSelection(cols, 'd', 'right')).toBe('d')
     expect(stepSelection(cols, 'gone', 'up')).toBe('a')
+  })
+})
+
+describe('inView', () => {
+  const view = { context: 'mendrix', hiddenKinds: [], showHandedOff: false }
+
+  it('leaves out another context, a hidden kind and handed-off work', () => {
+    expect(inView(item({ context: 'mendrix' }), view)).toBe(true)
+    expect(inView(item({ context: 'personal' }), view)).toBe(false)
+    expect(inView(item({ context: 'personal' }), { ...view, context: 'all' })).toBe(true)
+    expect(inView(item({ context: 'mendrix', kind: 'pr' }), { ...view, hiddenKinds: ['pr'] })).toBe(
+      false
+    )
+    expect(inView(item({ context: 'mendrix', handedOff: 'unassigned' }), view)).toBe(false)
+    expect(
+      inView(item({ context: 'mendrix', handedOff: 'unassigned' }), {
+        ...view,
+        showHandedOff: true
+      })
+    ).toBe(true)
   })
 })
