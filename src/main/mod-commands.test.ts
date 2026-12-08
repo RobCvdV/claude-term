@@ -36,6 +36,8 @@ function deps(over: Partial<ModCommandDeps> = {}): ModCommandDeps {
     update: vi.fn(async () => 'Up to date: v1.69.0.'),
     awakeUntil: () => null,
     setAwakeUntil: vi.fn(),
+    editFile: vi.fn(async (_t: string, arg: string) => ({ ok: true, text: `Opened ${arg}` })),
+    files: vi.fn(async () => ['src/a.ts', 'README.md']),
     ...over
   }
 }
@@ -58,6 +60,16 @@ describe('runModCommand', () => {
     expect(
       (await runModCommand(deps({ createFile: async () => null }), 't', 'ct-add-file', 'a')).text
     ).toBe('Not created.')
+  })
+
+  it('/ct-edit opens the file and prints what happened', async () => {
+    const d = deps()
+    expect((await runModCommand(d, 't', 'ct-edit', ' src/a.ts ')).text).toBe('Opened src/a.ts')
+    expect(d.editFile).toHaveBeenCalledWith('t', 'src/a.ts')
+    expect((await completeModCommand(d, 't', 'ct-edit', 'a')).map((s) => s.text)).toEqual([
+      'src/a.ts',
+      'README.md'
+    ])
   })
 
   it('/ct-switch tells the model its files may have changed', async () => {

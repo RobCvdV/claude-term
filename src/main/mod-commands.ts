@@ -54,6 +54,10 @@ export interface ModCommandDeps {
   /** until when the Mac is kept awake; null when it isn't */
   awakeUntil(): number | null
   setAwakeUntil(until: number | null): void
+  /** open a file in the file window (a .log in Loggy); what happened */
+  editFile(tabId: TabId, arg: string): Promise<{ ok: boolean; text: string }>
+  /** project files matching what's typed, `~` and `/` navigable */
+  files(tabId: TabId, query: string): Promise<string[]>
 }
 
 export const MOD_COMMANDS = [
@@ -61,6 +65,11 @@ export const MOD_COMMANDS = [
     name: 'ct-color',
     description: 'Tint this tab (a color name, #rrggbb, or "off")',
     hint: '<color>'
+  },
+  {
+    name: 'ct-edit',
+    description: 'Open any file in the file window (a .log opens in Loggy; --editor keeps it here)',
+    hint: '[--editor] <file[:line]>'
   },
   {
     name: 'ct-add-file',
@@ -160,6 +169,8 @@ export async function runModCommand(
       const cwd = deps.cwd(tabId)
       return { text: `Created ${cwd ? relative(cwd, res.path) : res.path}` }
     }
+    case 'ct-edit':
+      return { text: (await deps.editFile(tabId, arg)).text }
     case 'ct-switch': {
       if (!arg) return { text: 'Usage: /ct-switch <[repo:]branch>' }
       const res = await deps.switchBranch(tabId, arg)
@@ -244,6 +255,8 @@ export async function completeModCommand(
         .map((f) => ({ text: `${f.path}/`, label: `${f.name}/`, description: f.path }))
       return [...local, ...roots]
     }
+    case 'ct-edit':
+      return (await deps.files(tabId, query)).map((text) => ({ text }))
     case 'ct-switch':
       return (await deps.branches(tabId, query)).map((b) => ({
         text: b.key,

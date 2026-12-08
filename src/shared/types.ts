@@ -528,6 +528,14 @@ export interface ProjectDocs {
   patternsFile: string
 }
 
+/** What /ct-edit did: `text` is for showing either way. */
+export interface EditFileResult {
+  ok: boolean
+  text: string
+  /** opened, but something to know: it isn't text */
+  warning?: boolean
+}
+
 /** A specific doc for the docs window to open, instead of its group's first. */
 export interface DocTarget {
   /** absolute path on disk */

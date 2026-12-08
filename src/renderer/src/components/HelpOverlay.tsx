@@ -236,14 +236,17 @@ function Guide(): React.JSX.Element {
           <code>!npm run …</code> to add params — <code>/ct-add-file</code> completes folders and
           creates the file you name at the end (<code>/ct-add-file docs/plan.md</code>, any
           extension or none; folders in the path that don&apos;t exist yet are created once you
-          confirm), opening it in the docs editor. All three reach the tab&apos;s added folders too:{' '}
-          <code>/ct-switch</code> and <code>/ct-npm</code> list them as <code>repo:branch</code> /{' '}
-          <code>repo:script</code> (type the folder name to narrow to it), and{' '}
-          <code>/ct-add-file</code> offers each added folder as a starting point. And{' '}
-          <code>/add-dir</code> completes directories — <code>/ct-remove-dir</code> takes one back
-          out of the tab, completing the extra folders it currently has (the folder chip&apos;s
-          right-click menu does the same). When Claude shows a grayed-out suggested next prompt in
-          the terminal, <b>Tab</b> in the empty box runs it.
+          confirm), opening it in the docs editor. <code>/ct-edit</code> opens any file there, also
+          outside the project (<code>/ct-edit ~/.zshrc</code>, <code>file:line</code>
+          lands on that line); it warns when a file isn&apos;t text, sends a <code>.log</code> to
+          Loggy (<code>--editor</code> keeps it here), and leaves files over 20 MB to Loggy. All
+          three reach the tab&apos;s added folders too: <code>/ct-switch</code> and{' '}
+          <code>/ct-npm</code> list them as <code>repo:branch</code> / <code>repo:script</code>{' '}
+          (type the folder name to narrow to it), and <code>/ct-add-file</code> offers each added
+          folder as a starting point. And <code>/add-dir</code> completes directories —{' '}
+          <code>/ct-remove-dir</code> takes one back out of the tab, completing the extra folders it
+          currently has (the folder chip&apos;s right-click menu does the same). When Claude shows a
+          grayed-out suggested next prompt in the terminal, <b>Tab</b> in the empty box runs it.
         </p>
         <p>
           The box is off by default: you type into Claude Code itself, where <code>⌘← ⌘→</code>,{' '}
@@ -251,12 +254,13 @@ function Guide(): React.JSX.Element {
           a text field, <code>⇧</code> with them selects, and pasting an image attaches it. Turn{' '}
           <i>Type prompts in the prompt box</i> on in Settings (or ⌘K → <i>Use the prompt box</i>)
           for the box and its extras: spell check and image chips. The app commands —{' '}
-          <code>/ct-color</code>, <code>/ct-add-file</code>, <code>/ct-switch</code>,{' '}
-          <code>/ct-npm</code>, <code>/ct-remove-dir</code> — work in Claude Code too, with their
-          completion, and <code>/ct-pickup</code> completes your tickets by key or title and starts
-          on one as Start Branch does. With Claudia paired, <code>/ct-claudia-status</code> has her
-          say where this session is at, <code>/ct-claudia-waiting</code> which sessions are waiting
-          for you, and <code>/ct-claudia-board</code> what on the Work board needs you.{' '}
+          <code>/ct-color</code>, <code>/ct-add-file</code>, <code>/ct-edit</code>,{' '}
+          <code>/ct-switch</code>, <code>/ct-npm</code>, <code>/ct-remove-dir</code> — work in
+          Claude Code too, with their completion, and <code>/ct-pickup</code> completes your tickets
+          by key or title and starts on one as Start Branch does. With Claudia paired,{' '}
+          <code>/ct-claudia-status</code> has her say where this session is at,{' '}
+          <code>/ct-claudia-waiting</code> which sessions are waiting for you, and{' '}
+          <code>/ct-claudia-board</code> what on the Work board needs you.{' '}
           <code>/ct-summon-claudia</code> starts her (<code>away</code> sends her off), as do{' '}
           <i>Summon Claudia</i> and <i>Send Claudia Away</i> in the app menu.{' '}
           <code>/ct-update</code> installs the newest claude-term; it restarts and your tabs reopen.{' '}
