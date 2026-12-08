@@ -13,6 +13,7 @@ import {
   BOARD_KINDS,
   BOARD_LANES,
   boardDrift,
+  inView,
   laneOf,
   matchesFilter,
   mergeable,
@@ -132,7 +133,7 @@ export function BoardWindow(): React.JSX.Element {
 
   const kinds = cards.filter((c) => !view.hiddenKinds.includes(c.item.kind))
   const shown = kinds.filter((c) => view.showHandedOff || !c.item.handedOff)
-  const inContext = shown.filter((c) => view.context === 'all' || c.item.context === view.context)
+  const inContext = shown.filter((c) => inView(c.item, view))
   const filtered = inContext.filter((c) => matchesFilter(c.item, query))
   const lanes = BOARD_LANES.filter((l) => !view.hiddenLanes.includes(l.id))
   const contexts = [{ id: 'all', name: 'All' }, ...settings.workContexts]

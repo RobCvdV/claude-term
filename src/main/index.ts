@@ -10,6 +10,7 @@ import { findOwnBackgroundAgents, stopBackgroundAgent, type LiveAgent } from './
 import { setupUpdater, installUpdate, checkForUpdatesInteractive, pendingUpdate } from './updater'
 import { installAppMenu, installCycleKey, installPanelKeys, installZoomKeys } from './menu'
 import { TerminalWindows } from './terminal-windows'
+import { PresenceTracker } from './presence'
 import { windowsOf } from './window-order'
 import { appSettings, onAppSettings } from './app-settings'
 import type { WindowBounds, WorkItem } from '../shared/types'
@@ -23,7 +24,7 @@ import { isWorktree } from './work-start'
 import { BoardWatch } from './board-watch'
 import { startFromCard, worktreeMenu } from './card-session'
 import { confirmAndMove, mergeFromCard, type ActionResult } from './board-actions'
-import { boardDrift, sessionFor } from '../shared/work-board'
+import { boardDrift, inView, sessionFor } from '../shared/work-board'
 import { stopCompletionWorkers } from './claude-complete'
 import { fetchTicketStatus } from './jira-client'
 import { bringForward, inBackground, keepBackgroundRendering, showWindow } from './background-mode'
@@ -133,8 +134,11 @@ const board = new WorkBoard({
 })
 
 // /ct-claudia-board: what needs you, at most a minute old
-services.hub.boardDigest = async () =>
-  boardDigest((await board.current(60_000)).items, services.status.allSnapshots())
+// Claudia hears only of what the board shows: not another context, a hidden kind or handed-off work
+const viewed = async (): Promise<WorkItem[]> =>
+  (await board.current(60_000)).items.filter((item) => inView(item, appSettings().board))
+
+services.hub.boardDigest = async () => boardDigest(await viewed(), services.status.allSnapshots())
 
 // opt-in Chrome DevTools Protocol endpoint for scripted E2E checks; inert
 // unless the env var is set, so normal runs are unaffected. Must be set before
@@ -231,6 +235,15 @@ app.whenReady().then(async () => {
       services.board.closeForQuit()
     }
   }
+  const presence = new PresenceTracker({
+    where: () => windows.focusedTab(),
+    send: (p) => services.hub.setPresence(p)
+  })
+  windows.onPresence = () => presence.changed()
+  ipcMain.on('presence:typed', (e) => {
+    const tabId = windows.activeTabOf(e.sender)
+    if (tabId) presence.typed(tabId)
+  })
   windows.onTabsChanged = () => {
     services.sendPanels('mission:tabs', windows.missionTabs())
     services.hub.publishSessions()
@@ -254,8 +267,7 @@ app.whenReady().then(async () => {
     refresh: () => board.refresh()
   }
   services.hub.assistant = {
-    board: async () =>
-      boardItems((await board.current(60_000)).items, services.status.allSnapshots()),
+    board: async () => boardItems(await viewed(), services.status.allSnapshots()),
     projects: async () =>
       (await board.localClones()).map((r) => ({
         folder: r.root,
