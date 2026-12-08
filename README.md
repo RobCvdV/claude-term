@@ -80,23 +80,24 @@ Settings (or ⌘K → **Use the prompt box**) for an editor under the terminal:
 - `/` completes slash commands: Claude Code's own, your commands, skills and plugins, and the
   app's own commands:
 
-  | Command          | What it does                                                               |
-  | ---------------- | -------------------------------------------------------------------------- |
-  | `/ct-color`      | tint the tab (`/ct-color orange`)                                          |
-  | `/ct-switch`     | switch to a local branch and rename the session to match                   |
-  | `/ct-npm`        | list the project's npm scripts; `Enter` runs one, `Tab` lets you add args  |
-  | `/ct-add-file`   | create a file (`/ct-add-file docs/plan.md`) and open it in the file window |
-  | `/add-dir`       | add a folder to the session, completed one level at a time                 |
-  | `/ct-remove-dir` | take an added folder back out of the tab                                   |
-  | `/ct-spell`      | spelling languages, or grammar in the docs editor                          |
-  | `/ct-update`     | update claude-term to its newest release; it restarts and your tabs reopen |
-  | `/ct-awake`      | keep the Mac awake until a time (`/ct-awake 19:00`, `2h`); `off` ends it   |
+  | Command          | What it does                                                                    |
+  | ---------------- | ------------------------------------------------------------------------------- |
+  | `/ct-color`      | tint the tab (`/ct-color orange`)                                               |
+  | `/ct-switch`     | switch to a local branch and rename the session to match                        |
+  | `/ct-npm`        | list the project's npm scripts; `Enter` runs one, `Tab` lets you add args       |
+  | `/ct-add-file`   | create a file (`/ct-add-file docs/plan.md`) and open it in the file window      |
+  | `/ct-edit`       | open any file in the file window (`/ct-edit ~/.zshrc`); a `.log` opens in Loggy |
+  | `/add-dir`       | add a folder to the session, completed one level at a time                      |
+  | `/ct-remove-dir` | take an added folder back out of the tab                                        |
+  | `/ct-spell`      | spelling languages, or grammar in the docs editor                               |
+  | `/ct-update`     | update claude-term to its newest release; it restarts and your tabs reopen      |
+  | `/ct-awake`      | keep the Mac awake until a time (`/ct-awake 19:00`, `2h`); `off` ends it        |
 
   `/ct-switch`, `/ct-npm` and `/ct-add-file` also reach the tab's added folders: branches and scripts
   there complete as `repo:branch` / `repo:script` (`/ct-switch mmxlib:main`), and `/ct-add-file`
   offers each added folder as a starting point.
 
-  Without the box, `/ct-color`, `/ct-add-file`, `/ct-switch`, `/ct-npm` and `/ct-remove-dir` are Claude Code
+  Without the box, `/ct-color`, `/ct-add-file`, `/ct-edit`, `/ct-switch`, `/ct-npm` and `/ct-remove-dir` are Claude Code
   slash commands (from the app's term-bridge mod), with the same argument completion. So is
   `/ct-pickup MTX-…`: it completes your open tickets and the folder's to-do list with their titles,
   then does what **Start Branch** in the Jira dropdown does. `/ct-claudia-status`,

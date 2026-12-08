@@ -9,7 +9,7 @@ import {
   powerSaveBlocker,
   shell
 } from 'electron'
-import { basename, join } from 'path'
+import { basename, join, relative } from 'path'
 import { homedir, hostname } from 'os'
 import { randomUUID } from 'crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
@@ -92,6 +92,7 @@ import {
   writeDoc
 } from './docs'
 import { insideAny, listTree } from './file-tree'
+import { LOGGY_PATHS, MAX_OPEN_BYTES, planEdit, shellQuote } from './edit-file'
 import { findFiles } from './file-find'
 import { searchContents } from './content-search'
 import { PanelWindow } from './panel-window'
@@ -153,7 +154,14 @@ import type {
   StartTicketResult,
   TurnStep
 } from '../shared/types'
-import type { BranchPr, GitInfo, VolumeOp, WorklogPlan, WorklogPlanEntry } from '../shared/types'
+import type {
+  BranchPr,
+  EditFileResult,
+  GitInfo,
+  VolumeOp,
+  WorklogPlan,
+  WorklogPlanEntry
+} from '../shared/types'
 
 /** Mod events that only report progress; kept out of ui-bridge.log. */
 const PROGRESS_EVENTS = new Set(['spinner', 'tool.start', 'tool.end'])
@@ -629,8 +637,14 @@ export function registerIpc(
     return gone
   })
 
+  // files a tab opened with /ct-edit: its file window may read and save them,
+  // wherever they are and whatever their size
+  const editGrants = new Map<TabId, Set<string>>()
   const tabResources: TabResources = {
-    closeDocs: (tabId) => closeDocsWindowForTab(tabId),
+    closeDocs: (tabId) => {
+      editGrants.delete(tabId)
+      return closeDocsWindowForTab(tabId)
+    },
     killPty: (tabId) => ptys.kill(tabId),
     releaseParked: (tabId) => parked.releaseTab(tabId),
     forgetQueued: (tabId) => queue.forget(tabId),
@@ -1060,8 +1074,71 @@ export function registerIpc(
   const patternsFile = join(app.getPath('userData'), 'config-file-patterns.json')
   const docRoots = (tabId: TabId): string[] => {
     const { cwd, addedDirs } = rootsFor(tabId)
-    return cwd ? [cwd, ...addedDirs, patternsFile] : []
+    const granted = [...(editGrants.get(tabId) ?? [])]
+    return cwd ? [cwd, ...addedDirs, patternsFile, ...granted] : granted
   }
+
+  /** /ct-edit: any file in the file window's editor; a .log in Loggy. */
+  const editFile = async (tabId: TabId, arg: string): Promise<EditFileResult> => {
+    const { cwd, addedDirs } = rootsFor(tabId)
+    const loggy = LOGGY_PATHS.find((p) => existsSync(p))
+    const plan = planEdit({ arg, roots: cwd ? [cwd, ...addedDirs] : [], loggy: !!loggy })
+    const home = homedir()
+    const short = (p: string): string =>
+      cwd && insideAny([cwd], p)
+        ? relative(cwd, p)
+        : p.startsWith(home + '/')
+          ? `~${p.slice(home.length)}`
+          : p
+    const mb = (bytes: number): string => `${Math.round(bytes / 1024 / 1024)} MB`
+    switch (plan.kind) {
+      case 'usage':
+        return { ok: false, text: 'Usage: /ct-edit [--editor] <file[:line]>' }
+      case 'missing':
+        return { ok: false, text: `No such file: ${plan.path}` }
+      case 'dir':
+        return { ok: false, text: `${short(plan.path)} is a folder` }
+      case 'tooBig':
+        return {
+          ok: false,
+          text:
+            `${short(plan.path)} is ${mb(plan.size)}, more than the editor takes (${mb(MAX_OPEN_BYTES)})` +
+            (loggy
+              ? `. Loggy opens it: !open -a ${shellQuote(loggy)} ${shellQuote(plan.path)}`
+              : '')
+        }
+      case 'loggy': {
+        const failed = await new Promise<string | null>((done) =>
+          execFile('open', ['-a', loggy!, plan.path], (err) => done(err ? err.message : null))
+        )
+        return failed
+          ? { ok: false, text: `Loggy didn't open ${short(plan.path)}: ${failed}` }
+          : {
+              ok: true,
+              text: `Opened ${short(plan.path)} in Loggy (/ct-edit --editor for the editor)`
+            }
+      }
+      case 'edit': {
+        const grants = editGrants.get(tabId) ?? new Set<string>()
+        grants.add(plan.path)
+        editGrants.set(tabId, grants)
+        openOrFocusDocsWindow(tabId, 'docs', cwd ? basename(cwd) : 'Docs', {
+          path: plan.path,
+          edit: true,
+          line: plan.line,
+          ...(plan.column ? { column: plan.column } : {})
+        })
+        return plan.text
+          ? { ok: true, text: `Opened ${short(plan.path)}` }
+          : {
+              ok: true,
+              warning: true,
+              text: `Opened ${short(plan.path)}, but it doesn't look like text: saving it from the editor may damage it`
+            }
+      }
+    }
+  }
+  ipcMain.handle('docs:editFile', (_e, tabId: TabId, arg: string) => editFile(tabId, arg))
 
   ipcMain.handle('docs:list', (_e, tabId: TabId) => {
     const { cwd, addedDirs } = rootsFor(tabId)
@@ -1183,7 +1260,8 @@ export function registerIpc(
   })
 
   ipcMain.handle('docs:read', (_e, tabId: TabId, path: string, allowOversize?: boolean) => {
-    return readDoc(docRoots(tabId), path, allowOversize)
+    const granted = editGrants.get(tabId)?.has(path) ?? false
+    return readDoc(docRoots(tabId), path, allowOversize || granted)
   })
   ipcMain.handle('docs:readImage', (_e, tabId: TabId, path: string) => {
     return readImage(docRoots(tabId), path)
@@ -1374,6 +1452,11 @@ export function registerIpc(
       return until && until > Date.now() ? until : null
     },
     setAwakeUntil: (until) => void setAppSettings({ awakeUntil: until }),
+    editFile: (tabId, arg) => editFile(tabId, arg),
+    files: async (tabId, query) => {
+      const cwd = status.getCwd(tabId)
+      return cwd ? searchFiles(cwd, query) : []
+    },
     // after the command's own output is drawn, so the `!` lands on an empty prompt
     type: (tabId, text) => setTimeout(() => ptys.write(tabId, text), TYPE_AFTER_COMMAND_MS),
     submit: (tabId, text) =>

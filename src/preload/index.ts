@@ -12,6 +12,7 @@ import type {
   BranchSwitchResult,
   ConvoSearchResult,
   CreateDocResult,
+  EditFileResult,
   DocGroup,
   DocTarget,
   GitMarks,
@@ -202,6 +203,8 @@ export interface ClaudeTermApi {
   /** create a file under the tab's cwd (for /ct-add-file), asking first when the
    *  path needs folders that don't exist. Null when that question was declined */
   createDoc(tabId: TabId, path: string): Promise<CreateDocResult | null>
+  /** /ct-edit: open any file in the file window, a .log in Loggy */
+  editFile(tabId: TabId, arg: string): Promise<EditFileResult>
   /** (file window) pick a folder + name in the OS save dialog and create that
    *  file; `near` is where to open the picker. Null when the user cancelled */
   newDocFile(tabId: TabId, near?: string): Promise<CreateDocResult | null>
@@ -418,6 +421,7 @@ const api: ClaudeTermApi = {
   revealDoc: (tabId, path) => ipcRenderer.invoke('docs:reveal', tabId, path),
   writeDoc: (tabId, path, content) => ipcRenderer.invoke('docs:write', tabId, path, content),
   createDoc: (tabId, path) => ipcRenderer.invoke('docs:create', tabId, path),
+  editFile: (tabId, arg) => ipcRenderer.invoke('docs:editFile', tabId, arg),
   newDocFile: (tabId, near) => ipcRenderer.invoke('docs:newFile', tabId, near),
   openDocsWindow: (tabId, group, title, target) =>
     ipcRenderer.send('docs:openWindow', tabId, group, title, target),

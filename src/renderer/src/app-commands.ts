@@ -71,6 +71,22 @@ export const APP_COMMANDS: AppCommand[] = [
     }
   },
   {
+    name: 'ct-edit',
+    description: 'Open any file in the file window (a .log opens in Loggy; --editor keeps it here)',
+    hint: '[--editor] <file[:line]>',
+    validate: (arg) => arg.trim().length > 0,
+    complete: async (tabId, query) => {
+      const files = await window.claudeTerm.searchFiles(tabId, query)
+      return files.map((f) => ({ label: f, value: f, isDir: f.endsWith('/') }))
+    },
+    run: async ({ tabId, arg, setError }) => {
+      const res = await window.claudeTerm.editFile(tabId, arg)
+      // a failure keeps the line to fix; a warning still opened the file
+      if (!res.ok || res.warning) setError(res.text)
+      return res.ok
+    }
+  },
+  {
     name: 'ct-add-file',
     description: 'Create a file (any text format) and open it in the docs editor',
     hint: '<folder/name>',
