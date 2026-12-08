@@ -10,6 +10,7 @@ import { findOwnBackgroundAgents, stopBackgroundAgent, type LiveAgent } from './
 import { setupUpdater, installUpdate, checkForUpdatesInteractive, pendingUpdate } from './updater'
 import { installAppMenu, installCycleKey, installPanelKeys, installZoomKeys } from './menu'
 import { TerminalWindows } from './terminal-windows'
+import { PresenceTracker } from './presence'
 import { windowsOf } from './window-order'
 import { appSettings, onAppSettings } from './app-settings'
 import type { WindowBounds, WorkItem } from '../shared/types'
@@ -234,6 +235,15 @@ app.whenReady().then(async () => {
       services.board.closeForQuit()
     }
   }
+  const presence = new PresenceTracker({
+    where: () => windows.focusedTab(),
+    send: (p) => services.hub.setPresence(p)
+  })
+  windows.onPresence = () => presence.changed()
+  ipcMain.on('presence:typed', (e) => {
+    const tabId = windows.activeTabOf(e.sender)
+    if (tabId) presence.typed(tabId)
+  })
   windows.onTabsChanged = () => {
     services.sendPanels('mission:tabs', windows.missionTabs())
     services.hub.publishSessions()
