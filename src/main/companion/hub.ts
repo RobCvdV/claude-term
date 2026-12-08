@@ -9,6 +9,7 @@ import type {
   ProjectInfo
 } from 'claude-term-protocol'
 import type { TabId, TabStatus } from '../../shared/types'
+import type { Presence } from '../presence'
 import { addAllowRule } from './allow-rule'
 import type { ConversationFeed } from './conversation-feed'
 import type { Notifier } from './notifier'
@@ -92,6 +93,8 @@ export class CompanionHub {
   assistant: AssistantHooks | null = null
   /** Assistant apps (Claudia) connected now, by device, and where phones reach them. */
   private assistants = new Map<string, AssistantInfo>()
+  /** Where you are on this Mac, for assistant devices. */
+  private presence: Presence = { tabId: null, typing: false }
   /** Called when the assistants change, e.g. for the menu. */
   onAssistants: (assistants: AssistantInfo[]) => void = () => {}
 
@@ -244,6 +247,13 @@ export class CompanionHub {
       rule: prompt.suggestedRule,
       added
     })
+  }
+
+  /** You moved to another tab or app, or started or stopped typing: assistants hear it, phones don't need it. */
+  setPresence(presence: Presence): void {
+    this.presence = presence
+    for (const deviceId of this.assistants.keys())
+      this.deps.server.sendTo(deviceId, { type: 'presence', ...presence })
   }
 
   assistantList(): AssistantInfo[] {
@@ -416,8 +426,10 @@ export class CompanionHub {
       case 'assistant': {
         const before = this.assistants.get(deviceId)
         if (JSON.stringify(before) === JSON.stringify(frame.assistant)) return
+        const known = this.assistants.has(deviceId)
         this.assistants.set(deviceId, frame.assistant)
         this.assistantsChanged()
+        if (!known) this.deps.server.sendTo(deviceId, { type: 'presence', ...this.presence })
         return
       }
 

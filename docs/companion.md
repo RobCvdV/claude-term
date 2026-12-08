@@ -91,3 +91,6 @@ or a session ends.
 - An assistant app says where phones reach it (`assistant`, protocol 0.13): Claudia sends her
   phone link's port, version and channel once the host's `assistants` list shows it knows the
   frame. The host passes the list on to every device on sign-in and when it changes.
+- Assistants alone hear where you are (`presence`, protocol 0.14): the tab in front of the
+  focused window, or none, and whether you're typing in it (never what). Sent when an assistant
+  registers and on every change, so Claudia can keep quiet about the session you work in.

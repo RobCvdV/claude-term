@@ -73,6 +73,8 @@ export class TerminalWindows {
   hooks: WindowHooks | null = null
   /** what Mission control lists changed: tabs, their titles, the window in use */
   onTabsChanged: (() => void) | null = null
+  /** a window gained or lost focus, or switched tabs */
+  onPresence: (() => void) | null = null
 
   create(boot: WindowBoot, bounds?: WindowBounds): BrowserWindow {
     if (!this.hooks) throw new Error('TerminalWindows used before hooks were set')
@@ -100,7 +102,9 @@ export class TerminalWindows {
     win.on('focus', () => {
       this.lastFocused = id
       this.onTabsChanged?.()
+      this.onPresence?.()
     })
+    win.on('blur', () => this.onPresence?.())
     const track = (): void => {
       const entry = this.entries.get(id)
       if (entry && !win.isDestroyed()) entry.bounds = win.getBounds()
@@ -370,6 +374,19 @@ export class TerminalWindows {
     entry.activeTab = activeTab
     entry.activeTitle = title
     this.onTabsChanged?.()
+    this.onPresence?.()
+  }
+
+  /** the active tab of the focused terminal window; null when none has focus */
+  focusedTab(): TabId | null {
+    const focused = BrowserWindow.getFocusedWindow()
+    return focused ? (this.entries.get(focused.id)?.activeTab ?? null) : null
+  }
+
+  /** the active tab of the window this renderer belongs to */
+  activeTabOf(sender: WebContents): TabId | null {
+    const win = this.fromSender(sender)
+    return win ? (this.entries.get(win.id)?.activeTab ?? null) : null
   }
 
   /** every window's tabs, left to right, for Mission control */

@@ -87,6 +87,8 @@ function shellEscape(path: string): string {
   return /[^A-Za-z0-9_\-./]/.test(path) ? `'${path.replace(/'/g, `'\\''`)}'` : path
 }
 
+const TYPING_KEYS = new Set(['Backspace', 'Delete', 'Enter'])
+
 export default function App(): React.JSX.Element {
   const [tabs, setTabs] = useState<TabInfo[]>([])
   const [activeId, setActiveId] = useState<TabId | null>(null)
@@ -790,6 +792,20 @@ export default function App(): React.JSX.Element {
       activeTitle
     )
   }, [tabs, colors, activeId, activeTitle])
+
+  // Claudia keeps quiet about the session you're typing in; only that a key went, never which
+  useEffect(() => {
+    let last = 0
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.metaKey || e.ctrlKey || !(e.key.length === 1 || TYPING_KEYS.has(e.key))) return
+      const now = Date.now()
+      if (now - last < 1_000) return
+      last = now
+      window.claudeTerm.reportTyping()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
 
   // The OS window title. It leads with the fixed kind so switchers and window
   // managers can find this window by title, then names the tab it is showing

@@ -258,6 +258,8 @@ export interface ClaudeTermApi {
   /** this window's tabs + active tab, for numbering and cycling across windows
    *  and for Mission control */
   reportTabs(tabs: MissionTab[], activeId: TabId | null, title: string): void
+  /** a key was typed in this window's active tab (never which), for Claudia */
+  reportTyping(): void
   /** switch to a tab in whichever window holds it, and bring that forward */
   activateGlobalTab(tabId: TabId): void
   /** ⌘E: open the Mission control window, or bring it forward */
@@ -440,6 +442,7 @@ const api: ClaudeTermApi = {
   onHandoffAll: (cb) => subscribe('tabs:handoffAll', cb),
   onMoveActiveTab: (cb) => subscribe('tabs:moveActive', cb),
   reportTabs: (tabs, activeId, title) => ipcRenderer.send('tabs:report', tabs, activeId, title),
+  reportTyping: () => ipcRenderer.send('presence:typed'),
   activateGlobalTab: (tabId) => ipcRenderer.send('tabs:activateGlobal', tabId),
   openMission: () => ipcRenderer.send('mission:open'),
   openBoard: () => ipcRenderer.send('board:open'),
