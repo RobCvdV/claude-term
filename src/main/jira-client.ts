@@ -336,6 +336,18 @@ export async function fetchMyIssues(): Promise<unknown> {
   return res.json()
 }
 
+/** The ticket's status and newest changes, raw, for when it entered its status. */
+export async function fetchStatusChanges(key: string): Promise<unknown> {
+  const creds = readCreds()
+  if (!creds) throw new Error(NOT_CONNECTED)
+  const res = await jiraFetch(
+    creds,
+    `/rest/api/3/issue/${encodeURIComponent(key)}?fields=status,created&expand=changelog`
+  )
+  if (!res.ok) throw new Error(await errorText(res))
+  return res.json()
+}
+
 /** Status of one ticket for the status bar; null when Jira doesn't know it. */
 export async function fetchTicketStatus(key: string): Promise<TicketStatus | null> {
   const creds = readCreds()

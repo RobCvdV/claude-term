@@ -267,7 +267,10 @@ app.whenReady().then(async () => {
     refresh: () => board.refresh()
   }
   services.hub.assistant = {
-    board: async () => boardItems(await viewed(), services.status.allSnapshots()),
+    board: async () =>
+      boardItems(await viewed(), services.status.allSnapshots(), (tabId) =>
+        services.sessionClock.idleSince(tabId)
+      ),
     projects: async () =>
       (await board.localClones()).map((r) => ({
         folder: r.root,

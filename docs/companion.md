@@ -73,6 +73,8 @@ care — Claude Code queues typed input itself.
 - **Assistant requests** (protocol 0.11) — `board` returns the whole Work board, `projects` the
   local clones, and `openSession` starts a session in one of those folders (or an open tab's) with
   a first prompt, or for a board item the way its ▶ session does.
+  Since 0.15 each board item also says how long it has been still: when its ticket entered its
+  status, each PR's last change and since when its session has been idle (null when unknown).
 
 ## Push notifications
 

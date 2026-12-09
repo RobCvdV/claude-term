@@ -6,7 +6,13 @@ import { githubRollupCi } from './ci-data'
 
 // Pure mapping and joining for the Work board — work-board.ts owns the I/O.
 
-export type BoardTicket = TicketStatus & { type: string; labels: string[]; updated: number }
+export type BoardTicket = TicketStatus & {
+  type: string
+  labels: string[]
+  updated: number
+  /** epoch ms it entered its status, null when unknown */
+  statusSince?: number | null
+}
 
 export interface SourcePr {
   pr: BoardPr
@@ -49,6 +55,35 @@ export function mapMyJiraIssues(body: unknown): BoardTicket[] {
   return out
 }
 
+interface RawChangelogIssue {
+  fields?: { status?: { id?: string }; created?: string }
+  changelog?: {
+    total?: number
+    histories?: { created?: string; items?: { field?: string; to?: string }[] }[]
+  }
+}
+
+/**
+ * When the ticket entered its current status, from `?fields=status,created&expand=changelog`
+ * (its newest changes); null when that page doesn't reach back far enough.
+ */
+export function mapStatusSince(body: unknown): number | null {
+  const issue = body as RawChangelogIssue
+  const status = issue.fields?.status?.id
+  if (!status) return null
+  const histories = issue.changelog?.histories ?? []
+  let since = 0
+  for (const h of histories) {
+    if (h.items?.some((i) => i.field === 'status' && i.to === status)) {
+      since = Math.max(since, time(h.created))
+    }
+  }
+  if (since) return since
+  // never moved: in this status since it was made
+  const complete = (issue.changelog?.total ?? 0) <= histories.length
+  return complete ? time(issue.fields?.created) || null : null
+}
+
 /** A status the context leaves off the board ("Beta" covers "Beta (mobile)"). */
 export function excludedStatus(status: string, exclude: readonly string[]): boolean {
   const s = status.toLowerCase()
@@ -72,7 +107,8 @@ export function mapBitbucketMyPrs(body: unknown, workspace: string): SourcePr[] 
         ...pr,
         repo: row.destination?.repository?.full_name ?? '',
         branch: row.source?.branch?.name ?? '',
-        ci: null
+        ci: null,
+        updated: time(row.updated_on)
       },
       host: 'bitbucket',
       owner: workspace,
@@ -120,7 +156,13 @@ export function mapGithubWork(body: unknown): { prs: SourcePr[]; issues: SourceI
     const repo = n.repository?.nameWithOwner ?? ''
     const rollup = n.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state
     prs.push({
-      pr: { ...pr, repo, branch: n.headRefName ?? '', ci: githubRollupCi(rollup, pr.url) },
+      pr: {
+        ...pr,
+        repo,
+        branch: n.headRefName ?? '',
+        ci: githubRollupCi(rollup, pr.url),
+        updated: time(n.updatedAt)
+      },
       host: 'github',
       owner: repo.split('/')[0],
       updated: time(n.updatedAt)

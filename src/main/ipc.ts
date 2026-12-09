@@ -61,6 +61,7 @@ import { speaksForTab } from './mod-key-owner'
 import { handleModRequest } from './companion/mod-requests'
 import { logCompanion } from './companion/companion-log'
 import { CompanionHub } from './companion/hub'
+import { SessionClock } from './companion/session-clock'
 import { ParkedPrompts } from './companion/parked-prompts'
 import { DeviceRegistry } from './companion/devices'
 import { Pairing } from './companion/pairing'
@@ -181,6 +182,8 @@ export interface AppServices {
   devices: DeviceRegistry
   pairing: Pairing
   hub: CompanionHub
+  /** when each session last stopped working */
+  sessionClock: SessionClock
   screens: ScreenRequests
   mission: PanelWindow
   /** the Work board: open work across Jira, Bitbucket and GitHub */
@@ -430,7 +433,9 @@ export function createServices(windows: TerminalWindows): AppServices {
     board.send(channel, ...args)
   }
 
+  const sessionClock = new SessionClock()
   status.onUpdate = (tabStatus) => {
+    sessionClock.observe(tabStatus)
     // A statusline arrived → the tab has a real session rendering, so a
     // background-agent refusal can no longer be ahead of us (see
     // PtyManager.stopRefusalWatch).
@@ -482,6 +487,7 @@ export function createServices(windows: TerminalWindows): AppServices {
 
   return {
     desktop,
+    sessionClock,
     mission,
     board,
     sendPanels,
