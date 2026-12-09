@@ -59,6 +59,32 @@ describe('boardItems', () => {
     expect(items[1].reasons).toEqual([])
     expect(items[1].title).toBe('MTX-2 Fix the thing')
   })
+
+  it('says how long each part has been still', () => {
+    const base = item('MTX-1')
+    const session = {
+      tabId: 't1',
+      claudeActive: true,
+      activity: 'idle',
+      git: { branch: 'bugfix/MTX-1-x', pr: null },
+      extraRepos: []
+    } as unknown as TabStatus
+    const [a] = boardItems(
+      [
+        item('MTX-1', {
+          ticket: { ...base.ticket!, statusSince: 1_000 },
+          prs: [pr({ updated: 2_000 })]
+        })
+      ],
+      [session],
+      (tabId) => (tabId === 't1' ? 3_000 : null)
+    )
+    expect(a.ticket?.statusSince).toBe(1_000)
+    expect(a.prs[0].updated).toBe(2_000)
+    expect(a.idleSince).toBe(3_000)
+    const [b] = boardItems([item('MTX-2', { prs: [pr({ branch: 'x' })] })], [session])
+    expect([b.ticket?.statusSince, b.prs[0].updated, b.idleSince]).toEqual([null, null, null])
+  })
 })
 
 describe('boardDigest', () => {

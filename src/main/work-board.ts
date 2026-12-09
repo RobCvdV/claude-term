@@ -8,7 +8,7 @@ import type {
   WorkBoardState,
   WorkContext
 } from '../shared/types'
-import { fetchMyIssues, ticketsNotMine } from './jira-client'
+import { fetchMyIssues, fetchStatusChanges, ticketsNotMine } from './jira-client'
 import { branchTicket } from '../shared/jira-labels'
 import { commitStatuses, myWorkspacePrs, recentWorkspaceRepos } from './bitbucket-prs'
 import { bitbucketViewer, gh } from './pr-list'
@@ -22,6 +22,7 @@ import {
   mapBitbucketMyPrs,
   mapGithubWork,
   mapMyJiraIssues,
+  mapStatusSince,
   type BoardTicket,
   type SourceIssue,
   type SourcePr
@@ -60,6 +61,8 @@ export class WorkBoard {
   private sweepRun: Promise<void> | null = null
   /** ticket key → who has it, for my PRs whose ticket isn't on my name */
   private handedOff = new Map<string, string>()
+  /** when each ticket entered its status, keyed by ticket and status */
+  private statusSince = new Map<string, number | null>()
   private plans = new Map<string, StartPlan | null>()
   /** `root\nbranch` → a conversation to resume there; cleared each sweep */
   private resumable = new Map<string, boolean>()
@@ -217,6 +220,7 @@ export class WorkBoard {
       const others = await attempt('Jira assignees', () => ticketsNotMine([...new Set(orphans)]))
       if (others) this.handedOff = others
     }
+    await this.learnStatusSince(this.sources.tickets)
     this.resumable.clear()
     this.publish({ items: this.join(), errors, sweptAt: Date.now(), sweeping: false })
     this.deps.onSwept(this.state.items)
@@ -228,7 +232,10 @@ export class WorkBoard {
     const history = this.deps.history()
     return joinWork({
       contexts,
-      tickets: this.sources.tickets,
+      tickets: this.sources.tickets.map((t) => ({
+        ...t,
+        statusSince: this.statusSince.get(`${t.key}:${t.status}`) ?? null
+      })),
       prs: [...this.sources.bitbucket, ...this.sources.github.prs],
       issues: this.sources.github.issues,
       reviews: this.deps.reviews()
@@ -241,6 +248,28 @@ export class WorkBoard {
           : null,
       plan: this.plans.get(item.id) ?? null
     }))
+  }
+
+  /** Asks Jira only for tickets whose status is new to us; a failed ask is tried next sweep. */
+  private async learnStatusSince(tickets: readonly BoardTicket[]): Promise<void> {
+    const exclude = this.deps.contexts().find((c) => c.jira)?.jira?.excludeStatuses ?? []
+    const shown = tickets.filter((t) => !excludedStatus(t.status, exclude))
+    const id = (t: BoardTicket): string => `${t.key}:${t.status}`
+    const keep = new Set(shown.map(id))
+    for (const known of this.statusSince.keys())
+      if (!keep.has(known)) this.statusSince.delete(known)
+    const asked = shown.filter((t) => !this.statusSince.has(id(t)))
+    // a few at a time: the first sweep asks for every ticket
+    for (let i = 0; i < asked.length; i += 4) {
+      await Promise.all(
+        asked.slice(i, i + 4).map((t) =>
+          fetchStatusChanges(t.key).then(
+            (body) => void this.statusSince.set(id(t), mapStatusSince(body)),
+            () => {}
+          )
+        )
+      )
+    }
   }
 
   /** Repos a card could start in: every folder a branch was used in, and open tabs'. */

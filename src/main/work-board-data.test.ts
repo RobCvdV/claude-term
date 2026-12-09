@@ -6,6 +6,7 @@ import {
   mapBitbucketMyPrs,
   mapGithubWork,
   mapMyJiraIssues,
+  mapStatusSince,
   type SourcePr
 } from './work-board-data'
 import { bitbucketStatusesCi } from './ci-data'
@@ -61,6 +62,39 @@ describe('mapMyJiraIssues / excludedStatus', () => {
   })
 })
 
+describe('mapStatusSince', () => {
+  const changes = (histories: unknown[], total = histories.length): object => ({
+    fields: { status: { id: '11344' }, created: '2026-11-01T09:00:00.000+0100' },
+    changelog: { total, histories }
+  })
+  const moved = (created: string, to: string): object => ({
+    created,
+    items: [{ field: 'status', to }]
+  })
+
+  it('takes the newest move into the current status', () => {
+    const body = changes([
+      moved('2026-11-05T16:37:00.000+0100', '11344'),
+      moved('2026-11-04T12:13:00.000+0100', '10230'),
+      moved('2026-11-03T10:00:00.000+0100', '11344'),
+      { created: '2026-11-06T10:00:00.000+0100', items: [{ field: 'Rank' }] }
+    ])
+    expect(mapStatusSince(body)).toBe(Date.parse('2026-11-05T16:37:00.000+0100'))
+  })
+
+  it('falls back to its creation when it never moved', () => {
+    expect(mapStatusSince(changes([]))).toBe(Date.parse('2026-11-01T09:00:00.000+0100'))
+  })
+
+  it("doesn't know when the move is older than the changes it got", () => {
+    const body = changes(
+      [{ created: '2026-11-06T10:00:00.000+0100', items: [{ field: 'Rank' }] }],
+      150
+    )
+    expect(mapStatusSince(body)).toBeNull()
+  })
+})
+
 describe('mapBitbucketMyPrs', () => {
   it('keeps repo, branch and head commit with the review state', () => {
     const [src] = mapBitbucketMyPrs(
@@ -71,7 +105,8 @@ describe('mapBitbucketMyPrs', () => {
     expect(src.pr).toMatchObject({
       repo: 'mendrixmobile/next',
       branch: 'bugfix/MTX-1-x',
-      review: 'changes'
+      review: 'changes',
+      updated: Date.parse('2026-11-12T10:00:00Z')
     })
   })
 })

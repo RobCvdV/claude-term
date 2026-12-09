@@ -33,7 +33,11 @@ const titled = (item: WorkItem): string =>
     : item.title
 
 /** The whole Work board, every lane, for an assistant to answer "how far is X". */
-export function boardItems(items: WorkItem[], sessions: readonly TabStatus[]): BoardItem[] {
+export function boardItems(
+  items: WorkItem[],
+  sessions: readonly TabStatus[],
+  idleSince: (tabId: string) => number | null = () => null
+): BoardItem[] {
   return items.map((item) => {
     const session = sessionFor(item, sessions)
     const lane = laneOf(item, session)
@@ -48,7 +52,8 @@ export function boardItems(items: WorkItem[], sessions: readonly TabStatus[]): B
             key: item.ticket.key,
             status: item.ticket.status,
             summary: item.ticket.summary,
-            assignee: item.ticket.assignee
+            assignee: item.ticket.assignee,
+            statusSince: item.ticket.statusSince ?? null
           }
         : null,
       prs: item.prs.map((pr) => ({
@@ -59,10 +64,12 @@ export function boardItems(items: WorkItem[], sessions: readonly TabStatus[]): B
         review: pr.review,
         approvals: pr.approvals,
         draft: pr.draft,
-        ci: pr.ci ? { state: pr.ci.state, name: pr.ci.name } : null
+        ci: pr.ci ? { state: pr.ci.state, name: pr.ci.name } : null,
+        updated: pr.updated || null
       })),
       reasons: lane === 'needs-you' ? reasonsFor(item, session) : [],
       tabId: session?.tabId ?? null,
+      idleSince: session ? idleSince(session.tabId) : null,
       updated: item.updated,
       startable: item.starts.length > 0
     }

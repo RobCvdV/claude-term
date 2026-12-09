@@ -852,6 +852,8 @@ export interface BoardPr extends BranchPr {
   repo: string
   branch: string
   ci: BoardCi | null
+  /** epoch ms of its last change, 0 when unknown */
+  updated?: number
 }
 
 /** One card on the Work board: a ticket with its PRs, or a PR, issue or review on its own. */
@@ -862,7 +864,7 @@ export interface WorkItem {
   kind: BoardKind
   title: string
   url: string
-  ticket: (TicketStatus & { type: string; labels: string[] }) | null
+  ticket: (TicketStatus & { type: string; labels: string[]; statusSince?: number | null }) | null
   prs: BoardPr[]
   review: ReviewItem | null
   /** epoch ms of the newest change */
