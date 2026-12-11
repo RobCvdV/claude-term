@@ -17,6 +17,8 @@ export type VolumeOp = 'up' | 'down' | 'toggle' | number
 /** Subset of the JSON Claude Code pipes to its statusLine command. */
 export interface StatuslinePayload {
   session_id?: string
+  /** the custom name (`--name`, `/rename`, a hook's `sessionTitle`), else the AI title */
+  session_name?: string
   cwd?: string
   model?: { id?: string; display_name?: string }
   workspace?: {
@@ -189,6 +191,8 @@ export interface TabStatus {
   /** epoch ms of the moment activity last flipped to busy (for elapsed timer) */
   busySince: number | null
   sessionId: string | null
+  /** the session's name as every app shows it; null while it has none */
+  sessionName?: string | null
   exitCode: number | null
   /** most recent known cwd (updated from the statusline payload while a claude
    *  session runs); used to restore/resume the tab in the right folder. */

@@ -67,7 +67,7 @@ restore point. Ten restore points are kept per tab and every ref is deleted on q
 
 **This turn** is read from the session transcript: the files its `Edit` / `Write` /
 `MultiEdit` / `NotebookEdit` calls touched. A turn is matched to its restore point by time rather
-than by counting back, because app-injected prompts (a `/rename`, a branch-switch note) take a
+than by counting back, because app-injected prompts (a branch-switch note) take a
 checkpoint without leaving a user message behind. A turn with no match says so and can't be
 reverted.
 

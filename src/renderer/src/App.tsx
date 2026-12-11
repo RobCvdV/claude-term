@@ -23,7 +23,7 @@ import { CommandPalette, type PaletteAction } from './components/CommandPalette'
 import { CompanionPanel } from './components/CompanionPanel'
 import { HelpOverlay } from './components/HelpOverlay'
 import { SettingsPanel } from './components/SettingsPanel'
-import { autoTabTitle, composeWindowTitle } from './tab-title'
+import { autoTabTitle, composeWindowTitle, sessionTitle } from './tab-title'
 import { WINDOW_KIND, windowTitle } from '../../shared/window-titles'
 import { insertIndexAt, moveItem, tabCenters } from './tab-reorder'
 import { needsInput, nextAttentionTab } from './attention'
@@ -252,8 +252,9 @@ export default function App(): React.JSX.Element {
     )
   }, [restoreFocus])
 
-  // Untouched tabs are named after their folder: a session's home while claude
-  // runs, else wherever the shell has cd'd to. Terminal titles are ignored.
+  // A live session shows its name. Otherwise an untouched tab is named after its
+  // folder: a session's home while claude runs, else wherever the shell has cd'd
+  // to. Terminal titles are ignored.
   const [shellCwds, setShellCwds] = useState<Record<TabId, string>>({})
   useEffect(() => {
     setTerminalCwdHandler((tabId, cwd) =>
@@ -265,8 +266,10 @@ export default function App(): React.JSX.Element {
       let changed = false
       const next = prev.map((t) => {
         const status = statuses[t.tabId]
-        if (manualTitles.current.has(t.tabId) || !status) return t
-        const title = autoTabTitle(status, shellCwds[t.tabId])
+        if (!status) return t
+        const named = sessionTitle(status)
+        if (!named && manualTitles.current.has(t.tabId)) return t
+        const title = named ?? autoTabTitle(status, shellCwds[t.tabId])
         if (!title || title === t.title) return t
         changed = true
         return { ...t, title }
@@ -654,6 +657,10 @@ export default function App(): React.JSX.Element {
 
   const renameTab = useCallback((tabId: TabId, title: string): void => {
     manualTitles.current.add(tabId)
+    // a live session's name is Claude Code's: every app follows it
+    if (statusesRef.current[tabId]?.claudeActive) {
+      void window.claudeTerm.renameSession(tabId, title)
+    }
     setTabs((prev) => prev.map((t) => (t.tabId === tabId ? { ...t, title } : t)))
   }, [])
 

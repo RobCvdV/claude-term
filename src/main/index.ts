@@ -403,7 +403,10 @@ async function prepareUpdateQuit(): Promise<void> {
 
 let quitConfirmed = false
 // a quit can still be cancelled at before-quit; by will-quit it is final
-app.on('will-quit', () => stopCompletionWorkers())
+app.on('will-quit', () => {
+  stopCompletionWorkers()
+  services.sessionIndex.flush()
+})
 
 app.on('before-quit', (e) => {
   if (quitConfirmed || updateQuit) return

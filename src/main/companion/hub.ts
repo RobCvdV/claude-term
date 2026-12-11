@@ -1,3 +1,4 @@
+import { ticketOf } from '../../shared/session-ticket'
 import { basename } from 'path'
 import type {
   AskKind,
@@ -26,7 +27,8 @@ export const FEED_POLL_MS = 1_000
 export function toSession(
   status: TabStatus,
   pendingPromptIds: string[],
-  title?: string
+  title?: string,
+  aliases: string[] = []
 ): CompanionSession {
   return {
     tabId: status.tabId,
@@ -41,7 +43,10 @@ export function toSession(
     pendingPromptIds,
     doing: status.activity === 'busy' ? (status.doing ?? null) : null,
     running: status.running ?? [],
-    ...(title ? { title } : {})
+    ...(title ? { title } : {}),
+    ticket: ticketOf(status.git),
+    folders: [status.cwd, ...status.addedDirs.filter((d) => d !== status.cwd)],
+    aliases
   }
 }
 
@@ -71,8 +76,12 @@ export interface CompanionHubDeps {
   addRule?: (cwd: string, rule: string) => boolean
   /** The tab's visible terminal rows, or null if the renderer did not answer. */
   screen: (tabId: TabId) => Promise<string[] | null>
-  /** The tab's name as its tab bar shows it. */
+  /** The session's name, as every app shows it. */
   tabTitle?: (tabId: TabId) => string | null
+  /** Names the tab's session had before, newest first. */
+  aliasesOf?: (tabId: TabId) => string[]
+  /** Rename the tab's live session; false when it has none. */
+  rename?: (tabId: TabId, name: string) => boolean
   /** Bring the tab's window forward and switch to the tab. */
   focusTab?: (tabId: TabId) => void
 }
@@ -212,7 +221,8 @@ export class CompanionHub {
 
   private session(status: TabStatus): CompanionSession {
     const title = this.deps.tabTitle?.(status.tabId) ?? undefined
-    return toSession(status, this.promptIds(status.tabId), title)
+    const aliases = this.deps.aliasesOf?.(status.tabId) ?? []
+    return toSession(status, this.promptIds(status.tabId), title, aliases)
   }
 
   /**
@@ -410,6 +420,16 @@ export class CompanionHub {
           )
         return
       }
+
+      case 'rename':
+        if (!this.deps.rename?.(frame.tabId, frame.name)) {
+          server.sendTo(deviceId, {
+            type: 'error',
+            code: 'no-such-session',
+            message: 'no live session in that tab'
+          })
+        }
+        return
 
       case 'focus':
         if (!this.deps.snapshot(frame.tabId)) {

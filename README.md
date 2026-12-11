@@ -48,8 +48,11 @@ You need the `claude` CLI on your `PATH`.
 ### Tabs and windows
 
 - `⌘T` opens a terminal in your home folder, `⌘O` in a folder you pick.
-- A tab is named after its folder: the shell's current one (follows `cd`, zsh only), or the
-  session's folder while `claude` runs. Rename it from its right-click menu, tint it with `/ct-color`.
+- A tab shows its session's name: 2–3 words the session picks for its work when it starts, picks
+  up a ticket or changes branch, with the ticket (else the branch) underneath. The same name shows
+  in Claude Code, claude.ai, the phone and Claudia. Rename it from the tab's right-click menu or
+  with `/rename`; your name stays until new work starts. A plain terminal is named after its folder.
+  Tint a tab with `/ct-color`.
 - The dot on a tab shows its state:
 
   | Dot          | Meaning                                                                              |
@@ -83,7 +86,7 @@ Settings (or ⌘K → **Use the prompt box**) for an editor under the terminal:
   | Command          | What it does                                                                    |
   | ---------------- | ------------------------------------------------------------------------------- |
   | `/ct-color`      | tint the tab (`/ct-color orange`)                                               |
-  | `/ct-switch`     | switch to a local branch and rename the session to match                        |
+  | `/ct-switch`     | switch to a local branch; the session names its new work at the next prompt     |
   | `/ct-npm`        | list the project's npm scripts; `Enter` runs one, `Tab` lets you add args       |
   | `/ct-add-file`   | create a file (`/ct-add-file docs/plan.md`) and open it in the file window      |
   | `/ct-edit`       | open any file in the file window (`/ct-edit ~/.zshrc`); a `.log` opens in Loggy |

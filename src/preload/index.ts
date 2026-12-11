@@ -82,6 +82,8 @@ export interface ClaudeTermApi {
    *  loads: anything registered belongs to a previous load, its PTY still running. */
   resetTabs(): Promise<void>
   restartTab(tabId: TabId): Promise<void>
+  /** Rename the tab's live Claude session; false when it has none. */
+  renameSession(tabId: TabId, name: string): Promise<boolean>
   pickFolder(): Promise<string | null>
   openExternal(url: string): Promise<void>
   /** reveal a folder in Finder */
@@ -354,6 +356,7 @@ const api: ClaudeTermApi = {
   closeTab: (tabId) => ipcRenderer.invoke('tab:close', tabId),
   resetTabs: () => ipcRenderer.invoke('tab:reset'),
   restartTab: (tabId) => ipcRenderer.invoke('tab:restart', tabId),
+  renameSession: (tabId, name) => ipcRenderer.invoke('session:rename', tabId, name),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   openFolder: (dir) => ipcRenderer.invoke('shell:openFolder', dir),

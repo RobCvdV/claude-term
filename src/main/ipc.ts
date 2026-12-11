@@ -141,6 +141,8 @@ import { BranchHistory } from './branch-history'
 import { reflogBranches } from './branch-backfill'
 import { parseRemote, type RepoRef } from '../shared/repo-links'
 import { summonClaudia } from './claudia'
+import { SessionIndex } from './session-index'
+import { SessionNaming } from './session-naming'
 import { updateNow } from './updater'
 import type {
   JiraTodoGroup,
@@ -182,6 +184,9 @@ export interface AppServices {
   devices: DeviceRegistry
   pairing: Pairing
   hub: CompanionHub
+  /** one name per session, held by Claude Code */
+  naming: SessionNaming
+  sessionIndex: SessionIndex
   /** when each session last stopped working */
   sessionClock: SessionClock
   screens: ScreenRequests
@@ -201,6 +206,12 @@ export function createServices(windows: TerminalWindows): AppServices {
   // rate limits are account-global: every tab's payload feeds one shared store
   const rate = new RateStore(() => join(app.getPath('userData'), 'rate-samples.jsonl'))
   const branches = new BranchHistory(() => join(app.getPath('userData'), 'branch-history.json'))
+  const sessionIndex = new SessionIndex(() => join(app.getPath('userData'), 'session-index.json'))
+  const naming = new SessionNaming({
+    index: sessionIndex,
+    changed: (tabId) => status.setSessionName(tabId, naming.display(tabId))
+  })
+  status.hookReply = (tabId, evt) => naming.hookReply(status.snapshot(tabId), evt)
   // a checkpoint pins a commit with a ref, so eviction has to release it
   const checkpoints = new CheckpointStore((cp) => void dropCheckpoint(cp))
   // Prompts held open for a companion device. Until one is connected canPark
@@ -280,7 +291,9 @@ export function createServices(windows: TerminalWindows): AppServices {
         .map((d) => ({ deviceId: d.deviceId, token: d.pushToken as string })),
     pairedCount: () => devices.list().length,
     screen: (tabId) => screens.request(tabId),
-    tabTitle: (tabId) => windows.titleOf(tabId),
+    tabTitle: (tabId) => naming.display(tabId) ?? windows.titleOf(tabId),
+    aliasesOf: (tabId) => naming.recordOf(tabId)?.aliases ?? [],
+    rename: (tabId, name) => naming.rename(tabId, name),
     focusTab: (tabId) => windows.activate(tabId)
   })
   hub.start()
@@ -435,6 +448,7 @@ export function createServices(windows: TerminalWindows): AppServices {
 
   const sessionClock = new SessionClock()
   status.onUpdate = (tabStatus) => {
+    naming.observe(tabStatus)
     sessionClock.observe(tabStatus)
     // A statusline arrived → the tab has a real session rendering, so a
     // background-agent refusal can no longer be ahead of us (see
@@ -464,8 +478,6 @@ export function createServices(windows: TerminalWindows): AppServices {
   // The tab re-homed onto its session's launch folder — a shell respawned after
   // an exit/restart has to start there, not back in the folder the tab opened in.
   status.onHomeChanged = (tabId, cwd) => ptys.setCwd(tabId, cwd)
-  // A branch switch renames the live session (name has no spaces → no quoting).
-  status.onRenameSession = (tabId, name) => ptys.injectPrompt(tabId, `/rename ${name}`)
   // First sighting of a repo this run: pull its reflog into the history, so
   // branches from before the app (or this feature) existed are recallable too.
   const backfilled = new Set<string>()
@@ -503,6 +515,8 @@ export function createServices(windows: TerminalWindows): AppServices {
     devices,
     pairing,
     hub,
+    naming,
+    sessionIndex,
     screens,
     releaseSleepBlocker
   }
@@ -655,10 +669,16 @@ export function registerIpc(
     releaseParked: (tabId) => parked.releaseTab(tabId),
     forgetQueued: (tabId) => queue.forget(tabId),
     forgetNotices: (tabId) => notifier.forget(tabId),
-    unregister: (tabId) => status.removeTab(tabId),
+    unregister: (tabId) => {
+      status.removeTab(tabId)
+      services.naming.removeTab(tabId)
+    },
     forgetCheckpoints: (tabId) => checkpoints.forget(tabId)
   }
 
+  ipcMain.handle('session:rename', (_e, tabId: TabId, name: string) =>
+    services.naming.rename(tabId, String(name))
+  )
   ipcMain.handle('tab:close', async (_e, tabId: TabId) => {
     await disposeTab(tabId, tabResources)
     windows.release(tabId)
@@ -1498,6 +1518,11 @@ export function registerIpc(
   const modRequest = status.onModRequest
   status.onModRequest = async (tabId, action, body) => {
     if (action === 'commands') return { commands: MOD_COMMANDS }
+    if (action === 'name') {
+      return {
+        text: services.naming.fromSession(tabId, text(body.session_id) || null, text(body.name))
+      }
+    }
     if (action === 'command')
       return runModCommand(modCommands, tabId, text(body.name), text(body.args))
     if (action === 'complete') {

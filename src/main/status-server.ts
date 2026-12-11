@@ -20,7 +20,6 @@ import { parseRemote } from '../shared/repo-links'
 import { statusFolders } from '../shared/status-folders'
 import { branchPullRequest } from './pr-links'
 import { ticketStatus } from './ticket-status'
-import { sessionNameForBranch } from './session-name'
 import { backgroundWork, runningOf, scheduledWakeup, wakeupWork, type Wakeup } from './running-work'
 import { attachedActivity } from './attached-activity'
 import { transcriptPathFor } from './session-home'
@@ -57,11 +56,6 @@ interface TabState {
    *  re-armed every time the tab drops back to a plain terminal. */
   homeUnclaimed: boolean
   gitFetchedAt: number
-  /** Rename queued by a branch switch, waiting for the session to go idle so we
-   *  don't inject `/rename` mid-turn. Null once applied. */
-  pendingRename: string | null
-  /** The last name we injected via `/rename`, to avoid re-sending the same one. */
-  lastRenamedName: string | null
   /** Between the mod's turn.start and turn.complete. */
   turnRunning?: boolean
   /** the command the tab's shell is running (zsh preexec → precmd) */
@@ -130,10 +124,9 @@ export class StatusServer {
    *  seen checked out in a tab's workspace (own repo + extra repos). */
   onBranchSeen: (root: string, branch: string) => void = () => {}
 
-  /** Set by ipc.ts; injects `/rename <name>` into the tab's live Claude session
-   *  when the git branch changes, so the Claude app's session name tracks the
-   *  branch (matching the launch-time `--name`). Only fired while idle. */
-  onRenameSession: (tabId: TabId, name: string) => void = () => {}
+  /** Set by ipc.ts; what to answer a reporting hook with (the session's name,
+   *  a note for the model), or null for "no decision". */
+  hookReply: (tabId: TabId, evt: HookEvent) => Record<string, unknown> | null = () => null
 
   /** A turn just started in this tab (UserPromptSubmit) — the moment to take a
    *  working-tree checkpoint, before any edit of that turn lands. */
@@ -216,7 +209,19 @@ export class StatusServer {
         } catch {
           /* same as handleHook */
         }
-        if (!this.parkHook(target, evt, res)) reply()
+        if (this.parkHook(target, evt, res)) return
+        let answer: Record<string, unknown> | null = null
+        try {
+          answer = this.hookReply(target, evt)
+        } catch {
+          /* same as handleHook */
+        }
+        if (!answer) {
+          reply()
+        } else if (!res.writableEnded) {
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify(answer))
+        }
       })
     })
     const listen = (port: number): Promise<number> =>
@@ -332,8 +337,6 @@ export class StatusServer {
       cwd,
       homeUnclaimed,
       gitFetchedAt: 0,
-      pendingRename: null,
-      lastRenamedName: null,
       status: {
         tabId,
         claudeActive: false,
@@ -802,9 +805,14 @@ export class StatusServer {
     if (next === 'idle') tab.status.doing = null
     tab.status.activity = next
     this.onUpdate(tab.status)
-    // Turn just ended — a safe moment to apply a branch-switch rename that
-    // arrived mid-turn (see queueRename).
-    if (next === 'idle') this.flushPendingRename(tabId, tab)
+  }
+
+  /** The name every app shows for the tab's session (see SessionNaming). */
+  setSessionName(tabId: TabId, name: string | null): void {
+    const tab = this.tabs.get(tabId)
+    if (!tab || this.frozen || (tab.status.sessionName ?? null) === name) return
+    tab.status.sessionName = name
+    this.onUpdate(tab.status)
   }
 
   /** A real feed reached this tab — the synthetic attached poll stands down. */
@@ -841,42 +849,9 @@ export class StatusServer {
     const gitChanged = JSON.stringify(current.status.git) !== JSON.stringify(git)
     const extrasChanged = JSON.stringify(current.status.extraRepos) !== JSON.stringify(extras)
     if (!gitChanged && !extrasChanged) return
-    const prevBranch = current.status.git?.branch ?? null
     current.status.git = git
     current.status.extraRepos = extras
     this.onUpdate(current.status)
-    // A real branch switch (not the initial populate) on a live session:
-    // rename the Claude session to match. The launch-time `--name` already
-    // covered the branch the session started on, so prevBranch must be set.
-    if (gitChanged && prevBranch && git?.branch && git.branch !== prevBranch) {
-      this.queueRename(tabId, current, sessionNameForBranch(git.branch))
-    }
-  }
-
-  /** Queue (or, if already idle, immediately apply) a `/rename` after a branch
-   *  switch. Injecting mid-turn would interleave with a running turn, so we hold
-   *  the name until the session next goes idle (see handleHook Stop → flush). */
-  private queueRename(tabId: TabId, tab: TabState, name: string | null): void {
-    if (!name || !tab.status.claudeActive || name === tab.lastRenamedName) return
-    if (tab.status.activity === 'idle') {
-      tab.pendingRename = null
-      tab.lastRenamedName = name
-      this.onRenameSession(tabId, name)
-    } else {
-      tab.pendingRename = name
-    }
-  }
-
-  /** Apply a rename queued while the session was busy, now that it's idle. */
-  private flushPendingRename(tabId: TabId, tab: TabState): void {
-    const name = tab.pendingRename
-    if (!name || !tab.status.claudeActive || name === tab.lastRenamedName) {
-      tab.pendingRename = null
-      return
-    }
-    tab.pendingRename = null
-    tab.lastRenamedName = name
-    this.onRenameSession(tabId, name)
   }
 }
 
