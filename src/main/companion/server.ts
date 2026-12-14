@@ -45,7 +45,12 @@ export interface CompanionServerDeps {
    * the person scanning can see this screen; this is the second pair of eyes.
    */
   confirmPairing?: (name: string) => Promise<boolean>
+  /** How often to look for a tailnet address that came or went; 0 = never. */
+  rebindMs?: number
 }
+
+/** Tailscale can come up after the app does; this is how soon a phone can reach it. */
+export const REBIND_MS = 15_000
 
 /**
  * The companion transport.
@@ -57,10 +62,13 @@ export interface CompanionServerDeps {
  * put on the wire.
  */
 export class CompanionServer {
-  private servers: Server[] = []
+  private servers = new Map<string, Server>()
   private wss: WebSocketServer | null = null
   private clients = new Set<Client>()
   private stopped = false
+  private rebindTimer: NodeJS.Timeout | null = null
+  private rebinding: Promise<void> | null = null
+  private bindFailed = new Set<string>()
 
   port = 0
   addresses: string[] = []
@@ -78,17 +86,13 @@ export class CompanionServer {
 
   async start(preferredPort = 0): Promise<void> {
     this.stopped = false
-    this.addresses = bindAddresses(networkInterfaces())
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 })
 
     // One listener per allowed address, sharing a single WebSocket server, so
     // "loopback + tailnet and nothing else" is enforced by the bind itself.
     let port = preferredPort
-    for (const address of this.addresses) {
-      const server = createServer((_req, res) => res.writeHead(404).end())
-      server.on('upgrade', (req, socket, head) => {
-        this.wss!.handleUpgrade(req, socket, head, (ws) => this.accept(ws))
-      })
+    for (const address of bindAddresses(networkInterfaces())) {
+      const server = this.newServer()
       try {
         port = await listen(server, port, address)
       } catch {
@@ -96,17 +100,71 @@ export class CompanionServer {
         // stale binding). Fall back to an ephemeral one and keep going.
         port = await listen(server, 0, address)
       }
-      this.servers.push(server)
+      this.servers.set(address, server)
     }
     this.port = port
+    this.addresses = [...this.servers.keys()]
+
+    const every = this.deps.rebindMs ?? REBIND_MS
+    if (every > 0) {
+      this.rebindTimer = setInterval(() => void this.rebind(), every)
+      this.rebindTimer.unref()
+    }
+  }
+
+  /** Listen on a tailnet address that appeared since start, and let go of one that left. */
+  rebind(): Promise<void> {
+    this.rebinding ??= this.applyAddresses().finally(() => (this.rebinding = null))
+    return this.rebinding
+  }
+
+  private async applyAddresses(): Promise<void> {
+    if (this.stopped || !this.wss) return
+    const wanted = new Set(bindAddresses(networkInterfaces()))
+    for (const [address, server] of this.servers) {
+      if (wanted.has(address)) continue
+      server.close()
+      this.servers.delete(address)
+    }
+    for (const address of wanted) {
+      if (this.servers.has(address)) continue
+      const server = this.newServer()
+      try {
+        // The same port a paired phone already knows; if it is taken, try again next round.
+        await listen(server, this.port, address)
+      } catch (err) {
+        if (!this.bindFailed.has(address))
+          console.error(`[companion] could not listen on ${address}:${this.port}:`, err)
+        this.bindFailed.add(address)
+        continue
+      }
+      this.bindFailed.delete(address)
+      if (this.stopped) {
+        server.close()
+        return
+      }
+      this.servers.set(address, server)
+    }
+    this.addresses = [...this.servers.keys()]
+  }
+
+  private newServer(): Server {
+    const server = createServer((_req, res) => res.writeHead(404).end())
+    server.on('upgrade', (req, socket, head) => {
+      this.wss?.handleUpgrade(req, socket, head, (ws) => this.accept(ws))
+    })
+    return server
   }
 
   stop(): void {
     this.stopped = true
+    if (this.rebindTimer) clearInterval(this.rebindTimer)
+    this.rebindTimer = null
     for (const client of [...this.clients]) this.drop(client)
     this.wss?.close()
-    for (const server of this.servers) server.close()
-    this.servers = []
+    for (const server of this.servers.values()) server.close()
+    this.servers.clear()
+    this.addresses = []
     this.wss = null
   }
 

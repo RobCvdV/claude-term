@@ -10,6 +10,7 @@ validation and TypeScript are one statement.
 
 - **Only over Tailscale.** The server binds to the tailnet address plus loopback, never
   `0.0.0.0`, so nothing on the local network can reach it. WireGuard supplies the encryption.
+  When Tailscale comes up (or goes) after the app started, the server follows within 15 s.
 - **Ed25519 challenge/response** answers "which of my devices is this, and is this request
   fresh?". No token or password is ever sent.
 
