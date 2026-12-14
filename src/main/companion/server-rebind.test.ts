@@ -61,14 +61,14 @@ describe('CompanionServer rebind', () => {
     expect(await reaches('[::1]', server.port)).toBe(false)
   })
 
-  it('keeps going when an address cannot be bound, and tries it again later', async () => {
+  it('keeps going when an address cannot be bound, tries it again later, and logs it once', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     allowed.list = ['127.0.0.1', '100.100.100.100']
     await server.rebind()
     expect(server.addresses).toEqual(['127.0.0.1'])
-    expect(error).toHaveBeenCalledOnce()
     await server.rebind()
-    expect(error).toHaveBeenCalledTimes(2)
+    expect(server.addresses).toEqual(['127.0.0.1'])
+    expect(error).toHaveBeenCalledOnce()
     error.mockRestore()
   })
 

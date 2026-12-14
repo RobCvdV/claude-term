@@ -68,6 +68,7 @@ export class CompanionServer {
   private stopped = false
   private rebindTimer: NodeJS.Timeout | null = null
   private rebinding: Promise<void> | null = null
+  private bindFailed = new Set<string>()
 
   port = 0
   addresses: string[] = []
@@ -132,9 +133,12 @@ export class CompanionServer {
         // The same port a paired phone already knows; if it is taken, try again next round.
         await listen(server, this.port, address)
       } catch (err) {
-        console.error(`[companion] could not listen on ${address}:${this.port}:`, err)
+        if (!this.bindFailed.has(address))
+          console.error(`[companion] could not listen on ${address}:${this.port}:`, err)
+        this.bindFailed.add(address)
         continue
       }
+      this.bindFailed.delete(address)
       if (this.stopped) {
         server.close()
         return
