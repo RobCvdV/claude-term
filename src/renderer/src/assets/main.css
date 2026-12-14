@@ -3452,3 +3452,75 @@ label.settings-row {
   color: var(--red);
   border-color: var(--red);
 }
+
+/* ---- keep-awake clock (status bar) ---- */
+.awake-clock {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: none;
+  color: var(--fg-dim);
+  font: inherit;
+  padding: 2px 4px;
+  border-radius: 3px;
+  cursor: pointer;
+  opacity: 0.6;
+}
+.awake-clock.on {
+  color: var(--yellow);
+  opacity: 1;
+}
+.awake-clock:hover {
+  background: var(--bg-input);
+  opacity: 1;
+}
+.awake-dropdown {
+  min-width: 250px;
+}
+.awake-choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 2px 4px;
+}
+.awake-dropdown .awake-choices button {
+  justify-content: center;
+  background: var(--bg-input);
+}
+.awake-dropdown .awake-choices button:hover {
+  background: var(--border);
+}
+.awake-custom,
+.awake-day {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+}
+.awake-dropdown input[type='time'] {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--fg);
+  font: inherit;
+  padding: 1px 4px;
+  color-scheme: dark;
+}
+.awake-dropdown .awake-sleep {
+  color: var(--red);
+}
+.awake-day.off .awake-day-name,
+.awake-day.off input[type='time'] {
+  opacity: 0.45;
+}
+.awake-day-name {
+  width: 30px;
+}
+.awake-dash {
+  color: var(--fg-dim);
+}
+.awake-dropdown .pr-note {
+  white-space: normal;
+  font-size: 11px;
+}

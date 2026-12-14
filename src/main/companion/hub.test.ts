@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import type { ServerFrame } from 'claude-term-protocol'
+import { NO_AWAKE_SCHEDULE, type AwakeState, type ServerFrame } from 'claude-term-protocol'
 import type { PushNotice } from './notifier'
 import type { TabStatus } from '../../shared/types'
 import { ConversationFeed } from './conversation-feed'
@@ -97,7 +97,9 @@ function setup(statuses: TabStatus[] = [tabStatus()]): {
   queue: PromptQueue
   pushed: PushNotice[]
   setPushToken: (token: string | null) => void
+  awake: () => AwakeState
 } {
+  let awake: AwakeState = { until: null, scheduled: false, schedule: NO_AWAKE_SCHEDULE }
   const server = fakeServer()
   const parked = new ParkedPrompts()
   const injectPrompt = vi.fn()
@@ -138,7 +140,12 @@ function setup(statuses: TabStatus[] = [tabStatus()]): {
     screen,
     addRule,
     focusTab,
-    tabTitle: (tabId) => (tabId === 't1' ? 'feat/claudia' : null)
+    tabTitle: (tabId) => (tabId === 't1' ? 'feat/claudia' : null),
+    awake: {
+      state: () => awake,
+      set: (until) => (awake = { ...awake, until, scheduled: false }),
+      setSchedule: (schedule) => (awake = { ...awake, schedule })
+    }
   })
   hub.start()
   return {
@@ -152,7 +159,8 @@ function setup(statuses: TabStatus[] = [tabStatus()]): {
     focusTab,
     queue,
     pushed,
-    setPushToken: (token) => (pushToken = token)
+    setPushToken: (token) => (pushToken = token),
+    awake: () => awake
   }
 }
 
@@ -261,6 +269,21 @@ describe('CompanionHub', () => {
       deviceId: 'd2',
       frame: expect.objectContaining({ type: 'prompt', prompt: expect.objectContaining({ id }) })
     })
+  })
+
+  it('tells every device until when the Mac stays awake, and lets it set or cancel that', () => {
+    const { hub, server, awake } = setup()
+    server.onReady('d2', 'phone')
+    expect(server.sent).toContainEqual({ deviceId: 'd2', frame: { type: 'awake', awake: awake() } })
+
+    server.onFrame('d2', { type: 'setAwake', until: 1_000 } as never)
+    expect(awake().until).toBe(1_000)
+    const schedule = NO_AWAKE_SCHEDULE.map((_, d) => (d === 1 ? { from: 540, to: 1080 } : null))
+    server.onFrame('d2', { type: 'setAwakeSchedule', schedule } as never)
+    expect(awake().schedule).toEqual(schedule)
+
+    hub.awakeChanged()
+    expect(server.broadcasts.at(-1)).toEqual({ type: 'awake', awake: awake() })
   })
 
   it('tells every device that signs in which assistants are here', () => {
