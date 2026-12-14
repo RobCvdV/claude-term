@@ -229,7 +229,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.E
                 hint={
                   awakeUntil
                     ? 'untick to let it sleep now'
-                    : 'set a time with /ct-awake 19:00 or 2h'
+                    : 'set a time or daily times with the status bar’s clock, or /ct-awake 19:00'
                 }
               />
               <div className="settings-row">

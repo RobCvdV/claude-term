@@ -29,6 +29,8 @@ import {
 } from '../../../shared/repo-links'
 import { jiraLabelsFor, ticketUrl } from '../../../shared/jira-labels'
 import { VolumeControl } from './VolumeControl'
+import { AwakeClock } from './AwakeClock'
+import { useDismiss } from '../use-dismiss'
 import {
   branchPrLabel,
   branchPrTone,
@@ -91,35 +93,6 @@ function ExternalLink({
       {children}
     </a>
   )
-}
-
-/** Status-bar dropdowns open on purpose (right-click, or a click on a chip
- *  whose only job is the list), never on hover; this closes one on a click
- *  outside `anchor` or Escape. */
-function useDismiss(
-  open: boolean,
-  anchor: React.RefObject<HTMLElement | null>,
-  close: () => void
-): void {
-  const closeRef = useRef(close)
-  useEffect(() => {
-    closeRef.current = close
-  })
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent): void => {
-      if (!anchor.current?.contains(e.target as Node)) closeRef.current()
-    }
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') closeRef.current()
-    }
-    document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('keydown', onKey, true)
-    return () => {
-      document.removeEventListener('mousedown', onDown, true)
-      document.removeEventListener('keydown', onKey, true)
-    }
-  }, [open, anchor])
 }
 
 /** Home folder + a "(+N)" badge; clicking or right-clicking the badge drops
@@ -1210,6 +1183,7 @@ export function StatusBar({ status, color, onOpenDocs }: Props): React.JSX.Eleme
         </ExternalLink>
       )}
       <VolumeControl />
+      <AwakeClock />
       <span className="clock">
         {new Date(now).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })}
       </span>

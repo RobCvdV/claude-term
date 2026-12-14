@@ -1,9 +1,12 @@
+import { NO_AWAKE_SCHEDULE } from 'claude-term-protocol'
 import type { AppSettings, AppSettingsPatch } from './types'
 
 export const SETTINGS_DEFAULTS: AppSettings = {
   tabKeysPerWindow: true,
   restoreWindowBounds: true,
   awakeUntil: null,
+  awakeSchedule: NO_AWAKE_SCHEDULE,
+  awakeScheduleApplied: null,
   ciPolling: true,
   behindThreshold: 20,
   reviewQueue: true,

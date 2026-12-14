@@ -6,6 +6,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  powerMonitor,
   powerSaveBlocker,
   shell
 } from 'electron'
@@ -51,6 +52,7 @@ import { recentlyMovedByUs } from './ticket-status'
 import { PtyManager } from './pty-manager'
 import { descendantCommands, parsePs, shellTaskAlive } from './background-liveness'
 import { KeepAwake } from './keep-awake'
+import { awakeState, clampUntil, schedulePatch } from './awake-schedule'
 import { ConversationFeed } from './companion/conversation-feed'
 import { Notifier } from './companion/notifier'
 import { PromptQueue, tabCanTakeInput } from './companion/prompt-queue'
@@ -156,6 +158,7 @@ import type {
   TurnStep
 } from '../shared/types'
 import type {
+  AppSettings,
   BranchPr,
   EditFileResult,
   GitInfo,
@@ -163,6 +166,9 @@ import type {
   WorklogPlan,
   WorklogPlanEntry
 } from '../shared/types'
+
+/** How often the daily keep-awake times are checked. */
+const AWAKE_TICK_MS = 60_000
 
 /** Mod events that only report progress; kept out of ui-bridge.log. */
 const PROGRESS_EVENTS = new Set(['spinner', 'tool.start', 'tool.end'])
@@ -228,10 +234,37 @@ export function createServices(windows: TerminalWindows): AppServices {
     },
     () => setAppSettings({ awakeUntil: null })
   )
+  // The daily times take the hold up when the app starts or runs inside one, and
+  // every device's clock hears of each change.
+  let awakeSeen = ''
+  const awakeChanged = (): void => {
+    const now = JSON.stringify(awakeState(appSettings()))
+    if (now === awakeSeen) return
+    awakeSeen = now
+    hub.awakeChanged()
+  }
+  const applySchedule = (before?: AppSettings): void => {
+    const patch = schedulePatch(appSettings(), new Date(), before)
+    if (patch) setAppSettings(patch)
+  }
   // not before ready, and not in a duplicate instance that is quitting
   void app.whenReady().then(() => {
+    applySchedule()
     keepAwake.hold(appSettings().awakeUntil)
-    onAppSettings((s) => keepAwake.hold(s.awakeUntil))
+    let last = appSettings()
+    onAppSettings((s) => {
+      const before = last
+      last = s
+      keepAwake.hold(s.awakeUntil)
+      awakeChanged()
+      applySchedule(before)
+    })
+    setInterval(() => {
+      applySchedule()
+      // a hold that ran out while the Mac slept by hand
+      awakeChanged()
+    }, AWAKE_TICK_MS)
+    powerMonitor.on('resume', () => applySchedule())
   })
   const releaseSleepBlocker = (): void => keepAwake.release()
 
@@ -281,7 +314,12 @@ export function createServices(windows: TerminalWindows): AppServices {
     pairedCount: () => devices.list().length,
     screen: (tabId) => screens.request(tabId),
     tabTitle: (tabId) => windows.titleOf(tabId),
-    focusTab: (tabId) => windows.activate(tabId)
+    focusTab: (tabId) => windows.activate(tabId),
+    awake: {
+      state: () => awakeState(appSettings()),
+      set: (until) => void setAppSettings({ awakeUntil: clampUntil(until) }),
+      setSchedule: (awakeSchedule) => void setAppSettings({ awakeSchedule })
+    }
   })
   hub.start()
   const hubReady = companion.onReady

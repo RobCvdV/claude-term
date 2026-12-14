@@ -2,6 +2,8 @@ import { basename } from 'path'
 import type {
   AskKind,
   AssistantInfo,
+  AwakeSchedule,
+  AwakeState,
   BoardDigestItem,
   BoardItem,
   ClientFrame,
@@ -52,6 +54,14 @@ export interface AssistantHooks {
   open: (req: { folder?: string; itemId?: string; prompt?: string }) => Promise<OpenResult>
 }
 
+/** The keep-awake hold, for every device to show and set. */
+export interface AwakeHooks {
+  state: () => AwakeState
+  /** null lets the Mac sleep now */
+  set: (until: number | null) => void
+  setSchedule: (schedule: AwakeSchedule) => void
+}
+
 export type OpenResult = { ok: true; folder: string | null } | { ok: false; error: string }
 
 export interface CompanionHubDeps {
@@ -75,6 +85,8 @@ export interface CompanionHubDeps {
   tabTitle?: (tabId: TabId) => string | null
   /** Bring the tab's window forward and switch to the tab. */
   focusTab?: (tabId: TabId) => void
+  /** Until when the Mac is kept awake; devices are told only when this is given. */
+  awake?: AwakeHooks
 }
 
 /**
@@ -118,6 +130,9 @@ export class CompanionHub {
       for (const prompt of parked.pending()) server.sendTo(deviceId, { type: 'prompt', prompt })
       // also tells an assistant this host knows the `assistant` frame
       server.sendTo(deviceId, { type: 'assistants', assistants: this.assistantList() })
+      // also tells a device this host knows `setAwake`
+      if (this.deps.awake)
+        server.sendTo(deviceId, { type: 'awake', awake: this.deps.awake.state() })
     }
     server.onGone = (deviceId) => {
       this.deps.feed.unsubscribe(deviceId)
@@ -254,6 +269,12 @@ export class CompanionHub {
     this.presence = presence
     for (const deviceId of this.assistants.keys())
       this.deps.server.sendTo(deviceId, { type: 'presence', ...presence })
+  }
+
+  /** The hold or its daily times changed: every device's clock shows it. */
+  awakeChanged(): void {
+    if (this.deps.awake)
+      this.deps.server.broadcast({ type: 'awake', awake: this.deps.awake.state() })
   }
 
   assistantList(): AssistantInfo[] {
@@ -432,6 +453,14 @@ export class CompanionHub {
         if (!known) this.deps.server.sendTo(deviceId, { type: 'presence', ...this.presence })
         return
       }
+
+      case 'setAwake':
+        this.deps.awake?.set(frame.until)
+        return
+
+      case 'setAwakeSchedule':
+        this.deps.awake?.setSchedule(frame.schedule)
+        return
 
       case 'notify': {
         const notice = this.deps.notifier.fromDevice(deviceId, frame)

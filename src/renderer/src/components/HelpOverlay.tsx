@@ -205,7 +205,9 @@ function Guide(): React.JSX.Element {
           resumed — even sessions that kept running as background agents are re-attached rather than
           restarted. A session revives in its own home folder, so conversations never get dragged
           into the wrong project. <code>/ct-awake 19:00</code> keeps the Mac from sleeping until
-          then, also across a restart (the display still may, and closing the lid still sleeps).
+          then, also across a restart (the display still may, and closing the lid still sleeps). The
+          little clock in the status bar shows until when; click it to pick another time, let the
+          Mac sleep, or set times each day that keep it awake whenever claude-term runs then.
         </p>
       </section>
       <section>
@@ -265,9 +267,10 @@ function Guide(): React.JSX.Element {
           <i>Summon Claudia</i> and <i>Send Claudia Away</i> in the app menu.{' '}
           <code>/ct-update</code> installs the newest claude-term; it restarts and your tabs reopen.{' '}
           <code>/ct-awake 19:00</code> (or <code>2h</code>) keeps the Mac awake until then, and{' '}
-          <code>/ct-awake off</code> lets it sleep again; nothing else in the app holds it awake.
-          All of the app&apos;s own commands start with <code>/ct-</code>, so Claude Code&apos;s
-          commands never hide one.
+          <code>/ct-awake off</code> lets it sleep again, as does the status bar&apos;s keep-awake
+          clock, which also holds the daily times; nothing else in the app holds it awake. All of
+          the app&apos;s own commands start with <code>/ct-</code>, so Claude Code&apos;s commands
+          never hide one.
         </p>
       </section>
       <section>
