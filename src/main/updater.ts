@@ -1,5 +1,7 @@
 import { app, BrowserWindow, dialog } from 'electron'
 import electronUpdater from 'electron-updater'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 
 // electron-updater is CommonJS with a default export; destructure it (the
 // `import { autoUpdater }` form breaks under the bundler's ESM interop).
@@ -33,6 +35,25 @@ type CheckResult =
  * until the user consents (autoInstallOnAppQuit = false); the renderer surfaces
  * a header pill and calls back through `installUpdate`.
  */
+let branchBuildCache: boolean | null = null
+
+/**
+ * A test build from a branch (the windows-build workflow sets
+ * `"claudeTermBranchBuild": true` in its package.json): it must not "update"
+ * itself to the newest release from main, which lacks the branch's work.
+ */
+export function isBranchBuild(): boolean {
+  if (branchBuildCache !== null) return branchBuildCache
+  try {
+    const pkg = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'))
+    // set from the electron-builder command line, it may arrive as a string
+    branchBuildCache = pkg.claudeTermBranchBuild === true || pkg.claudeTermBranchBuild === 'true'
+  } catch {
+    branchBuildCache = false
+  }
+  return branchBuildCache
+}
+
 /** The downloaded update waiting to install, for a window that opens after it arrived. */
 export function pendingUpdate(): string | null {
   return downloadedVersion
@@ -40,7 +61,7 @@ export function pendingUpdate(): string | null {
 
 /** `announce` tells every terminal window about a downloaded (or withdrawn) update. */
 export function setupUpdater(announce: (version: string | null) => void): void {
-  if (!app.isPackaged) return
+  if (!app.isPackaged || isBranchBuild()) return
 
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = false
@@ -180,6 +201,14 @@ export async function checkForUpdatesInteractive(
     })
     return
   }
+  if (isBranchBuild()) {
+    box(getWindow, {
+      type: 'info',
+      message: 'Updates are off in this build.',
+      detail: 'A test build from a branch — install a newer one from its workflow run.'
+    })
+    return
+  }
 
   const pending = downloadedVersion
   const result = await check()
@@ -222,6 +251,7 @@ const RESTART_DELAY_MS = 1_000
  */
 export async function updateNow(prepareQuit: () => Promise<void>): Promise<string> {
   if (!app.isPackaged) return 'Updates only work in the installed app.'
+  if (isBranchBuild()) return 'Updates are off in this branch build.'
   const pending = downloadedVersion
   const result = await check()
   if (result.kind === 'error' && !pending) {

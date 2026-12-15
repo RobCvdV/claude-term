@@ -1,0 +1,49 @@
+name: Windows build
+
+# A Windows installer from the claude-term-windows branch, for trying the
+# Windows port before it reaches main. It publishes nothing: the installer is
+# attached to the workflow run (Actions → this run → Artifacts). Its updates are
+# off (claudeTermBranchBuild), so it never replaces itself with the newest main
+# release, which lacks the branch's work.
+on:
+  push:
+    branches: [claude-term-windows]
+  workflow_dispatch:
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # unsigned: Windows SmartScreen warns on first launch ("More info" → "Run anyway")
+      - name: Build the installer
+        shell: bash
+        run: |
+          npm run build
+          npx electron-builder --win --publish never \
+            -c.extraMetadata.version="1.0.0-windows.${{ github.run_number }}" \
+            -c.extraMetadata.claudeTermBranchBuild=true
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: claude-term-windows-setup-${{ github.run_number }}
+          path: dist/*-setup.exe
+          if-no-files-found: error
