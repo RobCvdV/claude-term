@@ -42,7 +42,7 @@ jobs:
             -c.extraMetadata.claudeTermBranchBuild=true
 
       - name: Upload the installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: claude-term-windows-setup-${{ github.run_number }}
           path: dist/*-setup.exe
