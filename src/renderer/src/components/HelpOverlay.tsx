@@ -1,3 +1,4 @@
+import { IS_MAC, keyLabel } from '../app-keys'
 import { useState } from 'react'
 import type { HelpSection } from '../../../shared/types'
 import { useModalOverlay } from '../modal-overlay'
@@ -7,11 +8,22 @@ interface Props {
   onClose: () => void
 }
 
-function Keys({ k, children }: { k: string; children: React.ReactNode }): React.JSX.Element {
+/** A row of the cheat sheet. Keys are written the Mac way and shown as the
+ *  platform's (see keyLabel); `plain`: a window without a terminal. */
+function Keys({
+  k,
+  where = 'term',
+  children
+}: {
+  k: string
+  where?: 'term' | 'plain'
+  children: React.ReactNode
+}): React.JSX.Element {
+  const label = keyLabel(k, where) || 'Window menu'
   return (
     <div className="help-row">
       <span className="help-keys">
-        {k.split(' ').map((part) => (
+        {label.split(' ').map((part) => (
           <kbd key={part}>{part}</kbd>
         ))}
       </span>
@@ -29,7 +41,11 @@ function HowTo(): React.JSX.Element {
         <Keys k="⌘O">New tab in a chosen folder</Keys>
         <Keys k="⌘W">Close tab</Keys>
         <Keys k="⌘1 …9">Jump to tab 1–9</Keys>
-        <Keys k="⌘[ ⌘]">Previous / next tab</Keys>
+        <Keys k="⌘[ ⌘]">
+          {IS_MAC ? 'Previous / next tab' : 'Next tab — Ctrl+Shift+Tab the previous one'}
+        </Keys>
+        {!IS_MAC && <Keys k="Ctrl+PgUp Ctrl+PgDn">Previous / next tab</Keys>}
+        {!IS_MAC && <Keys k="Ctrl+F4">Close tab</Keys>}
         <Keys k="right-click">Tab menu: rename, move to a new or another window, close</Keys>
         <Keys k="drag">
           Reorder tabs — drag one off the bar to give it its own window, or onto another
@@ -72,6 +88,12 @@ function HowTo(): React.JSX.Element {
           ↓ walk the hits
         </Keys>
         <Keys k="⌘L">Focus the prompt box</Keys>
+        {!IS_MAC && (
+          <Keys k="Ctrl+C Ctrl+V">
+            In the terminal: Ctrl+C copies selected text (with nothing selected it interrupts, as
+            ever), Ctrl+V pastes — Ctrl+Shift+C / V too
+          </Keys>
+        )}
         <Keys k="⌘= ⌘-">Scale the whole window up or down — ⌘0 back to actual size</Keys>
         <Keys k="⌥Tab">Toggle focus between the prompt box and the terminal, either way</Keys>
         <Keys k="Esc">
@@ -92,12 +114,15 @@ function HowTo(): React.JSX.Element {
         <Keys k="Tab">Run Claude&apos;s grayed-out suggestion</Keys>
         <Keys k="⇧Tab">Cycle the permission mode</Keys>
         <Keys k="⌃R ⌃O ⌃T ⌃B">
-          Ctrl keys go to Claude Code (history search, transcript, todos, background) — except ⌃A ⌃E
-          ⌃K ⌃H ⌃D ⌃F ⌃N ⌃P, which edit the box
+          {IS_MAC
+            ? 'Ctrl keys go to Claude Code (history search, transcript, todos, background) — except ⌃A ⌃E ⌃K ⌃H ⌃D ⌃F ⌃N ⌃P, which edit the box'
+            : 'Go to Claude Code (history search, transcript, todos, background) — every other Ctrl key edits the box as in any text field'}
         </Keys>
         <Keys k="⌥Tab">Hand focus to the terminal (and back again)</Keys>
         <Keys k="←">Agents overview (on an empty box)</Keys>
-        <Keys k="⌘.">Spelling fixes for the underlined word under the cursor</Keys>
+        <Keys k="⌘." where="plain">
+          Spelling fixes for the underlined word under the cursor
+        </Keys>
         <Keys k="⌃Space">
           In the file window&apos;s editor: suggestions with Claude&apos;s completion on top (Tab
           inserts it); with text selected, ✨ Edit selection with Claude
@@ -105,26 +130,32 @@ function HowTo(): React.JSX.Element {
         <div className="help-note">
           Drop files anywhere: they become @-mentions; images attach as compact chips.
         </div>
-        <h3>Without the prompt box</h3>
-        <Keys k="⌘← ⌘→">Line start / end, in the terminal</Keys>
-        <Keys k="⌥← ⌥→">Word left / right</Keys>
-        <Keys k="⌘⌫ ⌥⌫">Delete to line start / the word before</Keys>
-        <Keys k="⌘Z">Undo</Keys>
-        <Keys k="⇧Enter">Newline (Claude Code only)</Keys>
-        <Keys k="⇧ + ← →">
-          Select (with ⌥ by word, ⌘ to the line&apos;s end) — typing or ⌫ replaces it, ⌘C ⌘X copy
-          and cut; ⇧↑ ⇧↓ stay Claude Code&apos;s effort keys
-        </Keys>
-        <div className="help-note">
-          The default: you type straight into Claude Code, where these keys work as in a text field.
-          Settings → <i>Type prompts in the prompt box</i>, or ⌘K → <i>Use the prompt box</i>, swaps
-          in the box instead.
-        </div>
+        {IS_MAC && <h3>Without the prompt box</h3>}
+        {IS_MAC && (
+          <>
+            <Keys k="⌘← ⌘→">Line start / end, in the terminal</Keys>
+            <Keys k="⌥← ⌥→">Word left / right</Keys>
+            <Keys k="⌘⌫ ⌥⌫">Delete to line start / the word before</Keys>
+            <Keys k="⌘Z">Undo</Keys>
+            <Keys k="⇧Enter">Newline (Claude Code only)</Keys>
+            <Keys k="⇧ + ← →">
+              Select (with ⌥ by word, ⌘ to the line&apos;s end) — typing or ⌫ replaces it, ⌘C ⌘X
+              copy and cut; ⇧↑ ⇧↓ stay Claude Code&apos;s effort keys
+            </Keys>
+            <div className="help-note">
+              The default: you type straight into Claude Code, where these keys work as in a text
+              field. Settings → <i>Type prompts in the prompt box</i>, or ⌘K →{' '}
+              <i>Use the prompt box</i>, swaps in the box instead.
+            </div>
+          </>
+        )}
       </section>
       <section>
         <h3>File window</h3>
-        <Keys k="⇧⌘F">Find a file (⌘F too, outside the editor) — ↓ walks the results</Keys>
-        <Keys k="⇧⌘F ⇧⌘F">
+        <Keys k="⇧⌘F" where="plain">
+          Find a file (⌘F too, outside the editor) — ↓ walks the results
+        </Keys>
+        <Keys k="⇧⌘F ⇧⌘F" where="plain">
           In the box: switch to searching inside text files (the ≡ button too) — ↵ on a line opens
           it there
         </Keys>
@@ -134,14 +165,30 @@ function HowTo(): React.JSX.Element {
         <Keys k="a–z">Jump to the next name starting with what you type</Keys>
         <Keys k="↵">Open in the editor (and give it the keys)</Keys>
         <Keys k="Space">Quick Look the file — Space again or Esc closes it</Keys>
-        <Keys k="⌘O">Open with the default app</Keys>
-        <Keys k="⌘C ⌘V">Copy and paste files, Finder-style (paste only into project folders)</Keys>
-        <Keys k="⌥⌘C">Copy the path</Keys>
-        <Keys k="⌃Space">Context menu (right-click too) — includes Show in Finder</Keys>
-        <Keys k="⌘L">Back to the file tree, where you left it</Keys>
-        <Keys k="⌘P">To the editor (or the page, in View) without opening anything</Keys>
-        <Keys k="⇧⌘P">Switch between View and Edit (markdown, images, HTML)</Keys>
-        <Keys k="⌥⌘L">Select the open file in the tree</Keys>
+        <Keys k="⌘O" where="plain">
+          Open with the default app
+        </Keys>
+        <Keys k="⌘C ⌘V" where="plain">
+          Copy and paste files, Finder-style (paste only into project folders)
+        </Keys>
+        <Keys k="⌥⌘C" where="plain">
+          Copy the path
+        </Keys>
+        <Keys k="⌃Space" where="plain">
+          Context menu (right-click too) — includes Show in Finder
+        </Keys>
+        <Keys k="⌘L" where="plain">
+          Back to the file tree, where you left it
+        </Keys>
+        <Keys k="⌘P" where="plain">
+          To the editor (or the page, in View) without opening anything
+        </Keys>
+        <Keys k="⇧⌘P" where="plain">
+          Switch between View and Edit (markdown, images, HTML)
+        </Keys>
+        <Keys k="⌥⌘L" where="plain">
+          Select the open file in the tree
+        </Keys>
       </section>
       <section>
         <h3>Work board</h3>
@@ -197,6 +244,18 @@ function HowTo(): React.JSX.Element {
 function Guide(): React.JSX.Element {
   return (
     <div className="help-guide">
+      {!IS_MAC && (
+        <section>
+          <h3>Keys on Windows</h3>
+          <p>
+            This guide writes keys the Mac way. In the terminal window ⌘ is <b>Ctrl+Shift</b> (Ctrl
+            alone stays the shell&apos;s and Claude Code&apos;s): ⌘T is Ctrl+Shift+T, ⌘K the palette
+            is Ctrl+Shift+P, ⌘[ ⌘] are Ctrl+Tab, ⌘1…9 Ctrl+1…9, ⌥Tab is F6 and ⌘/ is F1. In the file
+            window ⌘ is plain <b>Ctrl</b>, as in any editor. The Quick How-To shows every key as it
+            is on this PC.
+          </p>
+        </section>
+      )}
       <section>
         <h3>Sessions that survive</h3>
         <p>

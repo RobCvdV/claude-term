@@ -12,6 +12,8 @@ import {
   type InputScreen
 } from './input-selection'
 
+import { IS_MAC } from './app-keys'
+
 const MODIFIER_KEYS = new Set(['Shift', 'Meta', 'Alt', 'Control', 'CapsLock'])
 /** a redraw comes in a burst of writes; quiet this long means it is done */
 const QUIET_MS = 25
@@ -133,10 +135,12 @@ export function inputSelection(
         return true
       }
       const plain = !e.metaKey && !e.ctrlKey && !e.altKey
-      if (e.metaKey && !e.shiftKey && (e.key === 'c' || e.key === 'x')) {
+      // ⌘C / ⌘X on a Mac; Ctrl+C / Ctrl+X (or with Shift) elsewhere
+      const cmd = IS_MAC ? e.metaKey && !e.shiftKey : e.ctrlKey && !e.metaKey && !e.altKey
+      if (cmd && (e.code === 'KeyC' || e.code === 'KeyX')) {
         e.preventDefault()
         copy()
-        if (e.key === 'x') exclusive(removeSelection)
+        if (e.code === 'KeyX') exclusive(removeSelection)
         return true
       }
       if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey) {

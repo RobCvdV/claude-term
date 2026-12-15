@@ -1,3 +1,4 @@
+import { keyLabel } from '../app-keys'
 import { useEffect, useRef, useState } from 'react'
 import type { ActivityState, HandoffTarget, TabId, TabInfo, TabStatus } from '../../../shared/types'
 import { runningSummary, tabSubtitle } from '../tab-title'
@@ -256,14 +257,14 @@ export function TabBar({
           </div>
         )
       })}
-      <button className="new-tab" onClick={onNewTab} title="New session (⌘T)">
+      <button className="new-tab" onClick={onNewTab} title={`New session (${keyLabel('⌘T')})`}>
         +
       </button>
       {attentionCount > 0 && (
         <button
           className="attention-pill"
           onClick={onJumpAttention}
-          title="Jump to the next tab waiting for input (⇧⌘A)"
+          title={`Jump to the next tab waiting for input (${keyLabel('⇧⌘A')})`}
         >
           {attentionCount} waiting
         </button>

@@ -1,3 +1,4 @@
+import { cmdKey, keyLabel } from '../app-keys'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ContentSearch,
@@ -400,7 +401,7 @@ export function FileRail({
   })
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (!e.metaKey || e.ctrlKey) return
+      if (!cmdKey(e)) return
       const inEditor = !!(e.target as Element | null)?.closest?.('.monaco-editor')
       if (e.code === 'KeyF' && !e.altKey && (e.shiftKey || !inEditor)) {
         e.preventDefault()
@@ -543,18 +544,18 @@ export function FileRail({
       if (row) void showMenu(row)
       return
     }
-    if (e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'KeyO') {
+    if (cmdKey(e) && !e.altKey && e.code === 'KeyO') {
       e.preventDefault()
       const item = row && itemOf(row)
       if (item) void window.claudeTerm.openDoc(tabId, item.path)
       return
     }
-    if (e.metaKey && e.altKey && !e.ctrlKey && e.code === 'KeyC') {
+    if (cmdKey(e) && e.altKey && e.code === 'KeyC') {
       e.preventDefault()
       if (row) copyPath(row)
       return
     }
-    if (e.metaKey && !e.altKey && !e.ctrlKey && (e.code === 'KeyC' || e.code === 'KeyV')) {
+    if (cmdKey(e) && !e.altKey && (e.code === 'KeyC' || e.code === 'KeyV')) {
       e.preventDefault()
       clipKeyAt.current = e.timeStamp
       if (row) void (e.code === 'KeyC' ? copy(row) : paste(row))
@@ -786,8 +787,8 @@ export function FileRail({
           aria-pressed={inFiles}
           title={
             inFiles
-              ? 'Searching inside text files — click to find files by name (⇧⌘F in the box)'
-              : 'Search inside text files instead of by name (⇧⌘F in the box)'
+              ? `Searching inside text files — click to find files by name (${keyLabel('⇧⌘F', 'plain')} in the box)`
+              : `Search inside text files instead of by name (${keyLabel('⇧⌘F', 'plain')} in the box)`
           }
         >
           ≡
@@ -796,7 +797,7 @@ export function FileRail({
           className="rail-locate"
           onClick={locate}
           disabled={!selectedPath}
-          title="Select the open file in the tree (⌥⌘L)"
+          title={`Select the open file in the tree (${keyLabel('⌥⌘L', 'plain')})`}
         >
           ◎
         </button>

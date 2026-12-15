@@ -46,16 +46,26 @@ export function installCycleKey(win: BrowserWindow, cycle: () => void): void {
   })
 }
 
-/** Which panel a key opens: ⌘E Mission control, ⇧⌘E the Work board. */
-export function panelForKey(input: {
-  type: string
-  code: string
-  meta: boolean
-  shift: boolean
-  control: boolean
-  alt: boolean
-}): 'mission' | 'board' | null {
-  if (input.type !== 'keyDown' || !input.meta || input.control || input.alt) return null
+/** Which panel a key opens: ⌘E Mission control, ⇧⌘E the Work board. On
+ *  Windows/Linux, where Ctrl+E belongs to the shell: Ctrl+Shift+E and
+ *  Ctrl+Shift+B (as Windows users know them from VS Code's side bars). */
+export function panelForKey(
+  input: {
+    type: string
+    code: string
+    meta: boolean
+    shift: boolean
+    control: boolean
+    alt: boolean
+  },
+  mac: boolean = process.platform === 'darwin'
+): 'mission' | 'board' | null {
+  if (input.type !== 'keyDown' || input.alt) return null
+  if (!mac) {
+    if (!input.control || !input.shift || input.meta) return null
+    return input.code === 'KeyE' ? 'mission' : input.code === 'KeyB' ? 'board' : null
+  }
+  if (!input.meta || input.control) return null
   if (input.code !== 'KeyE') return null
   return input.shift ? 'board' : 'mission'
 }
@@ -131,7 +141,7 @@ export function installAppMenu(
   const helpItems: MenuItemConstructorOptions[] = [
     {
       label: 'Quick How-To',
-      accelerator: 'CommandOrControl+/',
+      accelerator: isMac ? 'Command+/' : 'F1',
       click: () => onShowHelp('howto')
     },
     { label: 'User Guide', click: () => onShowHelp('guide') }
@@ -191,7 +201,12 @@ export function installAppMenu(
         { role: 'minimize' },
         { role: 'zoom' },
         { type: 'separator' },
-        { label: 'New Window', accelerator: 'CommandOrControl+N', click: win.newWindow },
+        {
+          label: 'New Window',
+          // Ctrl+N is the shell's (next history line)
+          accelerator: isMac ? 'Command+N' : 'Control+Shift+N',
+          click: win.newWindow
+        },
         // the key itself is caught in installCycleKey, so xterm never sees it
         {
           label: 'Next Terminal Window',
@@ -201,7 +216,8 @@ export function installAppMenu(
         },
         {
           label: 'Move Tab to New Window',
-          accelerator: 'Shift+CommandOrControl+N',
+          // elsewhere Ctrl+Shift+N is New Window: this one is menu and palette only
+          accelerator: isMac ? 'Shift+Command+N' : undefined,
           click: win.moveTabToNewWindow
         },
         {

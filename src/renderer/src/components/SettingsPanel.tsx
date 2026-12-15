@@ -1,3 +1,4 @@
+import { IS_MAC, keyLabel } from '../app-keys'
 import { useEffect, useState } from 'react'
 import type {
   AppSettings,
@@ -204,13 +205,17 @@ export function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.E
                 on={s.promptBox}
                 onChange={(promptBox) => set({ promptBox })}
                 label="Type prompts in the prompt box"
-                hint="off: type straight into Claude Code, with ⌘← ⌘→ ⌥← ⌥→ ⌘⌫ ⌥⌫ ⌘Z ⇧Enter as in a text field"
+                hint={
+                  IS_MAC
+                    ? 'off: type straight into Claude Code, with ⌘← ⌘→ ⌥← ⌥→ ⌘⌫ ⌥⌫ ⌘Z ⇧Enter as in a text field'
+                    : 'off: type straight into Claude Code'
+                }
               />
               <Toggle
                 on={s.tabKeysPerWindow}
                 onChange={(tabKeysPerWindow) => set({ tabKeysPerWindow })}
                 label="Tab shortcuts stay in their window"
-                hint="⌘1–9, ⌘[ ⌘]"
+                hint={`${keyLabel('⌘1–9')}, ${keyLabel('⌘[ ⌘]')}`}
               />
               <Toggle
                 on={s.restoreWindowBounds}

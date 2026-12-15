@@ -6,6 +6,7 @@ import { setupMonaco, modelUriForTab, PROMPT_LANG } from '../monaco-setup'
 import { attachSpellcheck } from '../spell'
 import { SpellToggle } from './SpellToggle'
 import { getArgCompleter, matchAppCommand, picksAndRuns } from '../app-commands'
+import { appKeyFor, IS_MAC, runAppKey } from '../app-keys'
 import { ctrlKeyForPty, focusAfterSubmit, isFocusToggle, type FocusState } from '../focus-policy'
 import { runFocusLoan, type LoanMode } from '../focus-loan'
 import { promptHistoryFor, pushPrompt } from '../prompt-history'
@@ -16,8 +17,6 @@ import { MONACO_SCROLLBAR } from '../scrollbar'
 
 const MIN_HEIGHT = 64
 const MAX_HEIGHT = 240
-
-const IS_MAC = navigator.platform.startsWith('Mac')
 
 interface Props {
   tabId: TabId
@@ -339,6 +338,14 @@ export const PromptBox = forwardRef<PromptBoxHandle, Props>(function PromptBox(
     // The widget renders in a fixed overlay (fixedOverflowWidgets), so query it
     // at the document level; only the focused editor ever shows one.
     editor.onKeyDown((e) => {
+      // Windows/Linux: the app's Ctrl+Shift keys, Ctrl+Tab and Ctrl+1…9 are
+      // Monaco's own commands otherwise (on a Mac the ⌘ keys are bound below)
+      const appKey = IS_MAC ? null : appKeyFor(e.browserEvent, false)
+      if (appKey && runAppKey(appKey)) {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
       // Ctrl+letters are Claude Code's (history search, transcript, …) unless
       // the box needs them for editing
       const ctrl = ctrlKeyForPty(e.browserEvent, IS_MAC)
@@ -533,18 +540,22 @@ export const PromptBox = forwardRef<PromptBoxHandle, Props>(function PromptBox(
     // ⌘[ / ⌘] step tabs even from the box (Monaco owns these for out/indent,
     // so the window-level handler never sees them — override here). ⌘←/⌘→ are
     // left to Monaco for line-start/end.
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.BracketLeft, () =>
-      stepTabRef.current(-1)
-    )
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.BracketRight, () =>
-      stepTabRef.current(1)
-    )
-    // ⌘K / ⌘F are Monaco commands (chord prefix, find widget) — rebind them to
-    // the app's palette and the terminal's scrollback search.
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, () => openPaletteRef.current())
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyF, () =>
-      findInTerminalRef.current()
-    )
+    // Mac only: elsewhere these are plain Ctrl keys, which stay the box's own
+    // and the app's keys are taken in onKeyDown above.
+    if (IS_MAC) {
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.BracketLeft, () =>
+        stepTabRef.current(-1)
+      )
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.BracketRight, () =>
+        stepTabRef.current(1)
+      )
+      // ⌘K / ⌘F are Monaco commands (chord prefix, find widget) — rebind them to
+      // the app's palette and the terminal's scrollback search.
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, () => openPaletteRef.current())
+      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyF, () =>
+        findInTerminalRef.current()
+      )
+    }
     // ⌘/ is Monaco's toggle-comment — rebind to the Quick How-To overlay
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Slash, () => showHelpRef.current())
 
@@ -645,7 +656,9 @@ export const PromptBox = forwardRef<PromptBoxHandle, Props>(function PromptBox(
           <div className="editor-placeholder">
             {disabled
               ? 'session ended'
-              : 'Prompt — Enter to send, Shift+Enter newline, / commands, @ files, ↑ history, ← agents, Tab runs suggestion, ⌥Tab toggles terminal, Esc to Claude Code, ⌘/ cheat sheet'}
+              : IS_MAC
+                ? 'Prompt — Enter to send, Shift+Enter newline, / commands, @ files, ↑ history, ← agents, Tab runs suggestion, ⌥Tab toggles terminal, Esc to Claude Code, ⌘/ cheat sheet'
+                : 'Prompt — Enter to send, Shift+Enter newline, / commands, @ files, ↑ history, ← agents, Tab runs suggestion, F6 toggles terminal, Esc to Claude Code, F1 cheat sheet'}
           </div>
         )}
       </div>

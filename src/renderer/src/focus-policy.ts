@@ -1,3 +1,4 @@
+import { IS_MAC } from './app-keys'
 import type { ActivityState, TabStatus } from '../../shared/types'
 
 // Every "where should focus go now?" decision in the renderer lives here, as
@@ -30,7 +31,10 @@ export interface ToggleKey {
  * left alone: plain Tab runs Claude's suggestion and ⇧Tab cycles the permission
  * mode, so ⌥⇧Tab must not be mistaken for this.
  */
-export function isFocusToggle(e: ToggleKey): boolean {
+export function isFocusToggle(e: ToggleKey, mac: boolean = IS_MAC): boolean {
+  // Windows/Linux: F6, the platform's own "next pane" key — Alt+Tab never
+  // reaches the app there, the OS switches windows with it
+  if (!mac) return e.code === 'F6' && !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey
   return (
     e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'Tab' || e.code === 'Tab')
   )
@@ -118,6 +122,13 @@ export function focusOnTerminalEscape(state: FocusState | null): FocusTarget {
 const BOX_CTRL_KEYS = new Set(['A', 'E', 'K', 'H', 'D', 'F', 'N', 'P', 'Z'])
 
 /**
+ * Windows/Linux: Ctrl is the box's own copy/paste/undo modifier there, so only
+ * Claude Code's documented keys (⌃R history, ⌃O transcript, ⌃T todos,
+ * ⌃B background) go to the PTY.
+ */
+const PC_PTY_CTRL_KEYS = new Set(['R', 'O', 'T', 'B'])
+
+/**
  * Ctrl keys that open a view driven in the terminal (history search,
  * transcript) without the session reporting a dialog, so focus goes along;
  * Esc there hands it back.
@@ -136,12 +147,12 @@ export interface CtrlForPty {
  * null when the box keeps the key. Every other Ctrl+letter belongs to Claude
  * Code (⌃R history search, ⌃O transcript, ⌃T todos, ⌃B background, …).
  * `code` is checked, not `key`, so the physical key decides on any layout.
- * macOS only: elsewhere Ctrl is the box's own copy/paste/undo modifier.
+ * Elsewhere only Claude Code's own keys pass (see PC_PTY_CTRL_KEYS).
  */
 export function ctrlKeyForPty(e: ToggleKey, mac: boolean): CtrlForPty | null {
-  if (!mac || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return null
+  if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return null
   const m = /^Key([A-Z])$/.exec(e.code)
-  if (!m || BOX_CTRL_KEYS.has(m[1])) return null
+  if (!m || (mac ? BOX_CTRL_KEYS.has(m[1]) : !PC_PTY_CTRL_KEYS.has(m[1]))) return null
   return {
     input: String.fromCharCode(m[1].charCodeAt(0) - 64),
     view: VIEW_CTRL_KEYS[m[1]] ?? null

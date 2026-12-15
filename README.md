@@ -41,7 +41,10 @@ Download the latest build from
 (Windows) or `.AppImage` (Linux). Packaged builds check for updates in the background and offer
 to install them.
 
-You need the `claude` CLI on your `PATH`.
+You need the `claude` CLI on your `PATH`. On Windows, also install
+[Git for Windows](https://git-scm.com/download/win): tabs run its Git Bash (the bash Claude Code
+itself needs there). Without it they open PowerShell, where `claude` runs but isn't wired to the
+status bar.
 
 ## Features
 
@@ -305,7 +308,29 @@ The details are in [docs/companion.md](docs/companion.md).
 
 ## Keyboard shortcuts
 
-`⌘/` shows the cheat sheet in the app.
+`⌘/` shows the cheat sheet in the app (F1 on Windows and Linux).
+
+The keys below are the Mac ones. On Windows and Linux, Ctrl alone stays the shell's and Claude
+Code's, so the terminal window follows Windows Terminal and VS Code instead:
+
+| Mac        | Windows / Linux                                                          |
+| ---------- | ------------------------------------------------------------------------ |
+| `⌘T` `⌘W`  | `Ctrl+Shift+T` `Ctrl+Shift+W` (`Ctrl+F4` closes too)                     |
+| `⌘O`       | `Ctrl+Shift+O`                                                           |
+| `⌘[ ⌘]`    | `Ctrl+Tab` `Ctrl+Shift+Tab`, `Ctrl+PgUp` `Ctrl+PgDn`                     |
+| `⌘1 …9`    | `Ctrl+1 …9`                                                              |
+| `⌘K`       | `Ctrl+Shift+P`                                                           |
+| `⌘F` `⌘L`  | `Ctrl+Shift+F` `Ctrl+Shift+L`                                            |
+| `⇧⌘A`      | `Ctrl+Shift+A`                                                           |
+| `⌘E` `⇧⌘E` | `Ctrl+Shift+E` `Ctrl+Shift+B`                                            |
+| `⌘N` `⇧⌘M` | `Ctrl+Shift+N` `Ctrl+Shift+M`                                            |
+| `⇧⌘N`      | Window menu or palette only                                              |
+| `⌥Tab`     | `F6`                                                                     |
+| `⌘/`       | `F1`                                                                     |
+| `⌘C` `⌘V`  | `Ctrl+C` (with text selected) `Ctrl+V`, or `Ctrl+Shift+C` `Ctrl+Shift+V` |
+
+In the prompt box Ctrl+C/V/X/Z/A edit as in any text field, and only `⌃R ⌃O ⌃T ⌃B` go to Claude
+Code. In the file window ⌘ is plain Ctrl (`Ctrl+P`, `Ctrl+Shift+F`, `Ctrl+Alt+L`, …).
 
 ### Tabs and windows
 

@@ -1,3 +1,4 @@
+import { keyLabel } from '../app-keys'
 import { useEffect, useRef, useState } from 'react'
 import type {
   ActivityState,
@@ -271,7 +272,7 @@ export function MissionControl({
           </span>
           <button
             className="range-btn mission-board-link"
-            title="Open work across Jira, Bitbucket and GitHub (⇧⌘E)"
+            title={`Open work across Jira, Bitbucket and GitHub (${keyLabel('⇧⌘E')})`}
             onClick={() => window.claudeTerm.openBoard()}
           >
             Work board

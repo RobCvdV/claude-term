@@ -1,3 +1,4 @@
+import { cmdKey, keyLabel } from '../app-keys'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type * as monacoNs from 'monaco-editor'
 import type { DocGroup, DocTarget, ProjectDocs } from '../../../shared/types'
@@ -248,7 +249,7 @@ export function DocsView({ tabId, group, target, onOpenFile }: Props): React.JSX
   })
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (!e.metaKey || e.ctrlKey || e.altKey || e.code !== 'KeyP') return
+      if (!cmdKey(e) || e.altKey || e.code !== 'KeyP') return
       if (e.shiftKey) keysRef.current.togglePreview()
       else keysRef.current.focusContent()
       e.preventDefault()
@@ -345,7 +346,7 @@ export function DocsView({ tabId, group, target, onOpenFile }: Props): React.JSX
                     className="docs-btn"
                     onClick={togglePreview}
                     disabled={content == null}
-                    title={mode === 'edit' ? 'Preview this file (⇧⌘P)' : 'Edit this file (⇧⌘P)'}
+                    title={`${mode === 'edit' ? 'Preview' : 'Edit'} this file (${keyLabel('⇧⌘P', 'plain')})`}
                   >
                     {mode === 'edit' ? 'View' : 'Edit'}
                   </button>

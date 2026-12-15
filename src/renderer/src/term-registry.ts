@@ -13,6 +13,7 @@ import {
 } from './terminal-scan'
 import { fileLinkProvider, fileLinksInLine } from './terminal-links'
 import { isFocusToggle } from './focus-policy'
+import { IS_MAC, passesTerminal, terminalClipKey } from './app-keys'
 import { cwdFromOsc7 } from './tab-title'
 import { setTermView, termView, uiKeysOwner } from './ui-keys'
 import { macEditingSequence } from './mac-editing-keys'
@@ -199,6 +200,21 @@ export function createTerm(tabId: TabId, size?: { cols: number; rows: number }):
     }
     const mode = e.type === 'keydown' ? editingMode(tabId) : null
     if (mode === 'claude' && selection.key(e)) return false
+    if (e.type === 'keydown' && !IS_MAC) {
+      // Windows/Linux, as in Windows Terminal: Ctrl+C copies while text is
+      // selected (else it interrupts), Ctrl+V and Ctrl+Shift+C/V copy/paste
+      const clip = terminalClipKey(e, term.hasSelection())
+      if (clip === 'copy') {
+        e.preventDefault()
+        void navigator.clipboard.writeText(term.getSelection())
+        term.clearSelection()
+        return false
+      }
+      // not prevented: the browser pastes, through the paste listener above
+      if (clip === 'paste') return false
+      // the app's keys and the menu's: let them reach the window, not the shell
+      if (passesTerminal(e)) return false
+    }
     const seq = mode && macEditingSequence(e, mode === 'claude')
     if (seq) {
       e.preventDefault()

@@ -170,31 +170,31 @@ describe('isFocusToggle (⌥Tab, the manual override)', () => {
   })
 
   it('claims Option+Tab', () => {
-    expect(isFocusToggle(key({ altKey: true }))).toBe(true)
+    expect(isFocusToggle(key({ altKey: true }), true)).toBe(true)
   })
 
   it('still claims it when Option rewrote the key value', () => {
     // some layouts hand back a dead key for ⌥ combos; `code` is the physical key
-    expect(isFocusToggle(key({ altKey: true, key: 'Dead', code: 'Tab' }))).toBe(true)
+    expect(isFocusToggle(key({ altKey: true, key: 'Dead', code: 'Tab' }), true)).toBe(true)
   })
 
   it("leaves a plain Tab alone — it runs Claude's suggestion", () => {
-    expect(isFocusToggle(key({}))).toBe(false)
+    expect(isFocusToggle(key({}), true)).toBe(false)
   })
 
   it('leaves ⇧Tab and ⌥⇧Tab alone — ⇧Tab cycles the permission mode', () => {
-    expect(isFocusToggle(key({ shiftKey: true }))).toBe(false)
-    expect(isFocusToggle(key({ altKey: true, shiftKey: true }))).toBe(false)
+    expect(isFocusToggle(key({ shiftKey: true }), true)).toBe(false)
+    expect(isFocusToggle(key({ altKey: true, shiftKey: true }), true)).toBe(false)
   })
 
   it('wants Option on its own, not paired with Ctrl or Cmd', () => {
-    expect(isFocusToggle(key({ altKey: true, ctrlKey: true }))).toBe(false)
-    expect(isFocusToggle(key({ altKey: true, metaKey: true }))).toBe(false)
+    expect(isFocusToggle(key({ altKey: true, ctrlKey: true }), true)).toBe(false)
+    expect(isFocusToggle(key({ altKey: true, metaKey: true }), true)).toBe(false)
   })
 
   it('ignores Option with any other key', () => {
-    expect(isFocusToggle(key({ altKey: true, key: 'a', code: 'KeyA' }))).toBe(false)
-    expect(isFocusToggle(key({ altKey: true, key: 'Escape', code: 'Escape' }))).toBe(false)
+    expect(isFocusToggle(key({ altKey: true, key: 'a', code: 'KeyA' }), true)).toBe(false)
+    expect(isFocusToggle(key({ altKey: true, key: 'Escape', code: 'Escape' }), true)).toBe(false)
   })
 })
 
@@ -224,11 +224,36 @@ describe('ctrlKeyForPty', () => {
       expect(ctrlKeyForPty(ctrl(code), true)).toBe(null)
   })
 
-  it('leaves other modifiers, non-letters and non-mac platforms alone', () => {
+  it('leaves other modifiers and non-letters alone', () => {
     expect(ctrlKeyForPty(ctrl('KeyR', { metaKey: true }), true)).toBe(null)
     expect(ctrlKeyForPty(ctrl('KeyR', { shiftKey: true }), true)).toBe(null)
     expect(ctrlKeyForPty(ctrl('KeyR', { ctrlKey: false }), true)).toBe(null)
     expect(ctrlKeyForPty(ctrl('Digit1'), true)).toBe(null)
-    expect(ctrlKeyForPty(ctrl('KeyR'), false)).toBe(null)
+  })
+
+  it("on Windows/Linux passes only Claude Code's own keys; the rest edit the box", () => {
+    expect(ctrlKeyForPty(ctrl('KeyR'), false)).toEqual({ input: '\x12', view: 'history' })
+    expect(ctrlKeyForPty(ctrl('KeyB'), false)).toEqual({ input: '\x02', view: null })
+    for (const code of ['KeyC', 'KeyV', 'KeyX', 'KeyZ', 'KeyA', 'KeyY']) {
+      expect(ctrlKeyForPty(ctrl(code), false)).toBe(null)
+    }
+  })
+})
+
+describe('isFocusToggle on Windows/Linux (F6)', () => {
+  type Key = Parameters<typeof isFocusToggle>[0]
+  const key = (code: string, mods: Partial<Key> = {}): Key => ({
+    altKey: false,
+    shiftKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    key: code,
+    code,
+    ...mods
+  })
+  it('is F6, not Alt+Tab (which the OS keeps)', () => {
+    expect(isFocusToggle(key('F6'), false)).toBe(true)
+    expect(isFocusToggle(key('Tab', { altKey: true }), false)).toBe(false)
+    expect(isFocusToggle(key('F6', { shiftKey: true }), false)).toBe(false)
   })
 })

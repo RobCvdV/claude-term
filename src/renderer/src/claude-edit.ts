@@ -1,3 +1,4 @@
+import { keyLabel } from './app-keys'
 import type * as monacoNs from 'monaco-editor'
 import { setupMonaco } from './monaco-setup'
 import { MONACO_SCROLLBAR } from './scrollbar'
@@ -137,7 +138,7 @@ function showDiff(editor: Editor, path: string, session: EditSession, text: stri
   const panel = el('div', 'claude-edit-diff')
   const head = el('div', 'claude-edit-head')
   const title = el('span', 'claude-edit-title', `✨ ${session.instruction}`)
-  const accept = el('button', 'docs-btn', 'Apply ⌘↵')
+  const accept = el('button', 'docs-btn', `Apply ${keyLabel('⌘↵', 'plain')}`)
   const retry = el('button', 'docs-btn', 'Change instruction')
   const reject = el('button', 'docs-btn', 'Discard Esc')
   const message = el('span', 'claude-edit-error')

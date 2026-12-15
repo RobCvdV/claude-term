@@ -32,6 +32,7 @@ import { persistedSessionOf, type RestoredSession } from './session-persist'
 import { forgetPromptHistory, persistedHistoryFor, restorePromptHistory } from './prompt-history'
 import { forgetDraft, persistedDraftFor, restoreDraft } from './prompt-drafts'
 import { setUiKeys } from './ui-keys'
+import { appKeyFor, keyLabel, setAppKeyHandler, type AppKey } from './app-keys'
 import {
   disposeTerm,
   focusTerm,
@@ -719,52 +720,63 @@ export default function App(): React.JSX.Element {
   }, [showPalette])
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent): void => {
-      if (!e.metaKey) return
-      if (e.key === 't') {
-        e.preventDefault()
-        newTab()
-      } else if (e.key === 'o') {
-        e.preventDefault()
-        void openFolder()
-      } else if (e.key === 'w') {
-        e.preventDefault()
-        if (activeId) closeTab(activeId)
-      } else if (e.key === 'k') {
-        // palette toggle (the old ⌘K "focus prompt box" moved to ⌘L)
-        e.preventDefault()
-        // toggling closed unmounts the focused palette input — put focus back
-        if (showPalette && activeId) restoreFocus(activeId)
-        setShowPalette((v) => !v)
-      } else if (e.key === 'l') {
-        e.preventDefault()
-        if (activeId) applyFocus(activeId, 'box')
-      } else if (e.key === 'f') {
-        e.preventDefault()
-        openSearch()
-      } else if (e.key.toLowerCase() === 'a' && e.shiftKey) {
-        e.preventDefault()
-        jumpAttention()
-      } else if (e.key === '[' || e.key === ']') {
-        // ⌘[ / ⌘] walk through tabs (wraps around); ⌘←/⌘→ stay line-start/end
-        if (tabs.length === 0) return
-        e.preventDefault()
-        stepTab(e.key === ']' ? 1 : -1)
-      } else if (e.key >= '1' && e.key <= '9') {
-        if (!tabKeysPerWindow) {
-          e.preventDefault()
-          window.claudeTerm.selectGlobalTab(Number(e.key) - 1)
-          return
-        }
-        const tab = tabs[Number(e.key) - 1]
-        if (tab) {
-          e.preventDefault()
-          setActiveId(tab.tabId)
+    // the action each key means is decided in app-keys (⌘ on a Mac, the
+    // Windows Terminal set elsewhere); true: the key was used
+    const run = (k: AppKey): boolean => {
+      switch (k.kind) {
+        case 'newTab':
+          newTab()
+          return true
+        case 'openFolder':
+          void openFolder()
+          return true
+        case 'closeTab':
+          if (activeId) closeTab(activeId)
+          return true
+        case 'palette':
+          // toggling closed unmounts the focused palette input — put focus back
+          if (showPalette && activeId) restoreFocus(activeId)
+          setShowPalette((v) => !v)
+          return true
+        case 'focusBox':
+          if (activeId) applyFocus(activeId, 'box')
+          return true
+        case 'search':
+          openSearch()
+          return true
+        case 'attention':
+          jumpAttention()
+          return true
+        case 'help':
+          setHelpSection('howto')
+          return true
+        case 'step':
+          // ⌘[ / ⌘] (Ctrl+Tab) walk through tabs, wrapping around
+          if (tabs.length === 0) return false
+          stepTab(k.delta)
+          return true
+        case 'tab': {
+          if (!tabKeysPerWindow) {
+            window.claudeTerm.selectGlobalTab(k.index)
+            return true
+          }
+          const tab = tabs[k.index]
+          if (tab) setActiveId(tab.tabId)
+          return !!tab
         }
       }
     }
+    const onKeyDown = (e: KeyboardEvent): void => {
+      const k = appKeyFor(e)
+      if (k && run(k)) e.preventDefault()
+    }
+    // the prompt box hands its keys over here too (see PromptBox)
+    setAppKeyHandler(run)
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      setAppKeyHandler(null)
+    }
   }, [
     tabs,
     activeId,
@@ -853,15 +865,20 @@ export default function App(): React.JSX.Element {
   }, [])
 
   const paletteActions: PaletteAction[] = [
-    { id: 'new-tab', label: 'New tab', shortcut: '⌘T', run: newTab },
-    { id: 'open-folder', label: 'Open folder…', shortcut: '⌘O', run: () => void openFolder() },
+    { id: 'new-tab', label: 'New tab', shortcut: keyLabel('⌘T'), run: newTab },
+    {
+      id: 'open-folder',
+      label: 'Open folder…',
+      shortcut: keyLabel('⌘O'),
+      run: () => void openFolder()
+    },
     {
       id: 'next-attention',
       label: 'Jump to tab waiting for input',
-      shortcut: '⇧⌘A',
+      shortcut: keyLabel('⇧⌘A'),
       run: jumpAttention
     },
-    { id: 'find', label: 'Find in terminal', shortcut: '⌘F', run: openSearch },
+    { id: 'find', label: 'Find in terminal', shortcut: keyLabel('⌘F'), run: openSearch },
     {
       id: 'prompt-box',
       label: promptBox ? 'Type in the terminal (hide the prompt box)' : 'Use the prompt box',
@@ -870,7 +887,7 @@ export default function App(): React.JSX.Element {
     {
       id: 'new-window',
       label: 'New window',
-      shortcut: '⌘N',
+      shortcut: keyLabel('⌘N'),
       run: () => window.claudeTerm.newWindow()
     },
     ...(activeId
@@ -878,13 +895,13 @@ export default function App(): React.JSX.Element {
           {
             id: 'move-tab',
             label: 'Move tab to new window',
-            shortcut: '⇧⌘N',
+            shortcut: keyLabel('⇧⌘N'),
             run: () => void handOffTabs([activeId], { kind: 'new' })
           },
           {
             id: 'move-tab-main',
             label: 'Move tab to main window',
-            shortcut: '⇧⌘M',
+            shortcut: keyLabel('⇧⌘M'),
             run: () => window.claudeTerm.moveTabToMainWindow()
           }
         ]
@@ -892,25 +909,35 @@ export default function App(): React.JSX.Element {
     {
       id: 'next-window',
       label: 'Next terminal window',
-      shortcut: '⌃`',
+      shortcut: keyLabel('⌃`'),
       run: () => window.claudeTerm.nextWindow()
     },
     {
       id: 'mission',
       label: 'Mission control',
-      shortcut: '⌘E',
+      shortcut: keyLabel('⌘E'),
       run: () => window.claudeTerm.openMission()
     },
     {
       id: 'board',
       label: 'Work board',
-      shortcut: '⇧⌘E',
+      shortcut: keyLabel('⇧⌘E'),
       run: () => window.claudeTerm.openBoard()
     },
-    { id: 'settings', label: 'Settings', shortcut: '⌘,', run: () => setShowSettings(true) },
+    {
+      id: 'settings',
+      label: 'Settings',
+      shortcut: keyLabel('⌘,'),
+      run: () => setShowSettings(true)
+    },
     { id: 'activity', label: 'Activity hours', run: () => setShowActivity(true) },
     { id: 'companion', label: 'Phones — pair or revoke…', run: () => setShowCompanion(true) },
-    { id: 'howto', label: 'Quick How-To', shortcut: '⌘/', run: () => setHelpSection('howto') },
+    {
+      id: 'howto',
+      label: 'Quick How-To',
+      shortcut: keyLabel('⌘/'),
+      run: () => setHelpSection('howto')
+    },
     { id: 'guide', label: 'User Guide', run: () => setHelpSection('guide') },
     ...(activeId
       ? [{ id: 'restart-tab', label: 'Restart current tab', run: () => restartTab(activeId) }]
@@ -1028,7 +1055,7 @@ export default function App(): React.JSX.Element {
       {tabs.length === 0 ? (
         <div className="empty-state">
           <p>No terminals open.</p>
-          <button onClick={newTab}>New terminal (⌘T)</button>
+          <button onClick={newTab}>New terminal ({keyLabel('⌘T')})</button>
         </div>
       ) : (
         <>
