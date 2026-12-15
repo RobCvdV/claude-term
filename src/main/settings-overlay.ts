@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'fs'
 import { basename, dirname, join } from 'path'
 import { buildHooks } from './hook-config'
-import { resolveClaudePath } from './shell-env'
+import { bashPath, resolveClaudePath } from './shell-env'
 
 let forwarderPath: string | null = null
 let sessionNamerPath: string | null = null
@@ -59,24 +59,96 @@ export function installBridgeMod(): string {
   return dest
 }
 
+/** How a tab's shell is started, from setupClaudeLauncher. */
+export interface ShellLaunch {
+  /** vars to merge into the PTY's environment */
+  env: Record<string, string>
+  /** the shell's arguments */
+  args: string[]
+  /** true when our startup file wraps `claude` and itself starts the resume,
+   *  attach, setup or first prompt carried in CLAUDE_TERM_*; else the PTY has
+   *  them typed in (see pty-manager) and `claude` runs unwrapped */
+  hooked: boolean
+}
+
+export type ShellKind = 'zsh' | 'bash' | 'powershell' | 'cmd' | 'other'
+
+export function shellKind(shell: string): ShellKind {
+  const name = basename(shell.replace(/\\/g, '/')).toLowerCase()
+  if (name.includes('zsh')) return 'zsh'
+  if (name === 'bash' || name === 'bash.exe') return 'bash'
+  if (name.startsWith('pwsh') || name.startsWith('powershell')) return 'powershell'
+  if (name === 'cmd.exe' || name === 'cmd') return 'cmd'
+  return 'other'
+}
+
+/**
+ * The `claude` wrapper and the auto-start of a resume / attach / setup / first
+ * prompt, shared by our zsh and bash startup files. Paths are already in the
+ * form the shell takes (see bashPath).
+ */
+export function launcherScript(realClaude: string, namer: string, mod: string): string {
+  return (
+    `# claude-term: wrap claude so sessions started here light up the UI and\n` +
+    `# carry the tab's branch name (via the session-namer) into the Claude app.\n` +
+    `claude() {\n` +
+    `  local __ctn; __ctn="$('${namer}' "$@")"\n` +
+    `  if [[ -n "$__ctn" ]]; then\n` +
+    `    "${realClaude}" --settings "$CLAUDE_TERM_SETTINGS" --plugin-dir '${mod}' --name "$__ctn" "$@"\n` +
+    `  else\n` +
+    `    "${realClaude}" --settings "$CLAUDE_TERM_SETTINGS" --plugin-dir '${mod}' "$@"\n` +
+    `  fi\n` +
+    `}\n` +
+    `# claude-term: auto-restore a persisted session on launch, or start one with\n` +
+    `# a first prompt. Only one of these vars is set, so normal shells never fire.\n` +
+    `# ATTACH: the session became a daemon-managed background agent; it can't\n` +
+    `# be --resume'd while alive, so reconnect with 'claude attach'. This uses\n` +
+    `# the real binary (not our wrapper) — attach takes no --settings.\n` +
+    `if [[ -n "$CLAUDE_TERM_SETUP" ]]; then\n` +
+    `  __cts="$CLAUDE_TERM_SETUP"; unset CLAUDE_TERM_SETUP\n` +
+    `  printf '%s\\n' "claude-term setup: $__cts"; eval "$__cts"; unset __cts\n` +
+    `fi\n` +
+    `if [[ -n "$CLAUDE_TERM_ATTACH" ]]; then\n` +
+    `  __cta="$CLAUDE_TERM_ATTACH"; unset CLAUDE_TERM_ATTACH CLAUDE_TERM_RESUME CLAUDE_TERM_PROMPT\n` +
+    `  "${realClaude}" attach "$__cta"; unset __cta\n` +
+    `elif [[ -n "$CLAUDE_TERM_RESUME" ]]; then\n` +
+    `  __ctr="$CLAUDE_TERM_RESUME"; __ctp="$CLAUDE_TERM_PROMPT"\n` +
+    `  unset CLAUDE_TERM_RESUME CLAUDE_TERM_PROMPT\n` +
+    `  if [[ -n "$__ctp" ]]; then claude --resume "$__ctr" "$__ctp"; else claude --resume "$__ctr"; fi\n` +
+    `  unset __ctr __ctp\n` +
+    `elif [[ -n "$CLAUDE_TERM_PROMPT" ]]; then\n` +
+    `  __ctp="$CLAUDE_TERM_PROMPT"; unset CLAUDE_TERM_PROMPT\n` +
+    `  claude "$__ctp"; unset __ctp\n` +
+    `fi\n`
+  )
+}
+
 /**
  * Set up a private startup environment so that running `claude` in the tab's
  * shell transparently gets our `--settings` overlay (so its hooks + statusline
  * feed this app, which is how we detect a session starting/ending and show the
- * UI). Returns env vars to merge into the PTY.
+ * UI). Returns how to start the shell.
  *
  * zsh: a private ZDOTDIR whose .zshrc sources the user's real config then
  * defines a `claude` function (a shell function beats PATH lookup, so it works
- * regardless of how the user's rc orders PATH). Other shells: a PATH shim
- * (best effort). Nothing in ~/ is modified.
+ * regardless of how the user's rc orders PATH). bash (Git Bash on Windows too):
+ * the same function in a private --rcfile that first runs the login startup
+ * files. Other shells (PowerShell, cmd, fish): plain, `claude` unwrapped.
+ * Nothing in ~/ is modified.
  */
-export async function setupClaudeLauncher(shell: string): Promise<Record<string, string>> {
-  const realClaude = await resolveClaudePath()
-  const namer = installSessionNamer()
-  const mod = installBridgeMod()
-  const dir = app.getPath('userData')
+export async function setupClaudeLauncher(shell: string): Promise<ShellLaunch> {
+  const kind = shellKind(shell)
+  if (kind === 'powershell') return { env: {}, args: ['-NoLogo'], hooked: false }
+  if (kind === 'cmd') return { env: {}, args: [], hooked: false }
+  if (kind === 'other') return { env: {}, args: ['-il'], hooked: false }
 
-  if (basename(shell).includes('zsh')) {
+  const realClaude = bashPath(await resolveClaudePath())
+  const namer = bashPath(installSessionNamer())
+  const mod = bashPath(installBridgeMod())
+  const dir = app.getPath('userData')
+  const launcher = launcherScript(realClaude, namer, mod)
+
+  if (kind === 'zsh') {
     const zdotdir = join(dir, 'zdotdir')
     mkdirSync(zdotdir, { recursive: true })
     // .zshenv resets ZDOTDIR back to ours in case the user's config changes it,
@@ -103,57 +175,33 @@ export async function setupClaudeLauncher(shell: string): Promise<Record<string,
         `__claude_term_precmd() { printf '\\e]1337;ClaudeTermCmd=\\a' }\n` +
         `add-zsh-hook preexec __claude_term_preexec\n` +
         `add-zsh-hook precmd __claude_term_precmd\n` +
-        `# claude-term: wrap claude so sessions started here light up the UI and\n` +
-        `# carry the tab's branch name (via the session-namer) into the Claude app.\n` +
-        `claude() {\n` +
-        `  local __ctn; __ctn="$('${namer}' "$@")"\n` +
-        `  if [[ -n "$__ctn" ]]; then\n` +
-        `    "${realClaude}" --settings "$CLAUDE_TERM_SETTINGS" --plugin-dir '${mod}' --name "$__ctn" "$@"\n` +
-        `  else\n` +
-        `    "${realClaude}" --settings "$CLAUDE_TERM_SETTINGS" --plugin-dir '${mod}' "$@"\n` +
-        `  fi\n` +
-        `}\n` +
-        `# claude-term: auto-restore a persisted session on launch, or start one with\n` +
-        `# a first prompt. Only one of these vars is set, so normal shells never fire.\n` +
-        `# ATTACH: the session became a daemon-managed background agent; it can't\n` +
-        `# be --resume'd while alive, so reconnect with 'claude attach'. This uses\n` +
-        `# the real binary (not our wrapper) — attach takes no --settings.\n` +
-        `if [[ -n "$CLAUDE_TERM_SETUP" ]]; then\n` +
-        `  __cts="$CLAUDE_TERM_SETUP"; unset CLAUDE_TERM_SETUP\n` +
-        `  print -r -- "claude-term setup: $__cts"; eval "$__cts"; unset __cts\n` +
-        `fi\n` +
-        `if [[ -n "$CLAUDE_TERM_ATTACH" ]]; then\n` +
-        `  __cta="$CLAUDE_TERM_ATTACH"; unset CLAUDE_TERM_ATTACH CLAUDE_TERM_RESUME CLAUDE_TERM_PROMPT\n` +
-        `  "${realClaude}" attach "$__cta"; unset __cta\n` +
-        `elif [[ -n "$CLAUDE_TERM_RESUME" ]]; then\n` +
-        `  __ctr="$CLAUDE_TERM_RESUME"; __ctp="$CLAUDE_TERM_PROMPT"\n` +
-        `  unset CLAUDE_TERM_RESUME CLAUDE_TERM_PROMPT\n` +
-        `  if [[ -n "$__ctp" ]]; then claude --resume "$__ctr" "$__ctp"; else claude --resume "$__ctr"; fi\n` +
-        `  unset __ctr __ctp\n` +
-        `elif [[ -n "$CLAUDE_TERM_PROMPT" ]]; then\n` +
-        `  __ctp="$CLAUDE_TERM_PROMPT"; unset CLAUDE_TERM_PROMPT\n` +
-        `  claude "$__ctp"; unset __ctp\n` +
-        `fi\n`
+        launcher
     )
-    return { ZDOTDIR: zdotdir }
+    return { env: { ZDOTDIR: zdotdir }, args: ['-il'], hooked: true }
   }
 
-  // fallback: PATH shim
-  const binDir = join(dir, 'bin')
-  mkdirSync(binDir, { recursive: true })
-  const shim = join(binDir, 'claude')
+  // bash: --rcfile replaces ~/.bashrc, so run what a login shell would first
+  // (Git Bash's own /etc/profile sets up its PATH and MSYS environment)
+  const rcfile = join(dir, 'bashrc')
   writeFileSync(
-    shim,
-    `#!/bin/bash\n` +
-      `__ctn="$('${namer}' "$@")"\n` +
-      `if [ -n "$__ctn" ]; then\n` +
-      `  exec "${realClaude}" --settings "$CLAUDE_TERM_SETTINGS" --plugin-dir '${mod}' --name "$__ctn" "$@"\n` +
-      `else\n` +
-      `  exec "${realClaude}" --settings "$CLAUDE_TERM_SETTINGS" --plugin-dir '${mod}' "$@"\n` +
-      `fi\n`
+    rcfile,
+    `# claude-term: a login shell's startup files, then the claude wrapper.\n` +
+      `[ -f /etc/profile ] && . /etc/profile\n` +
+      `if [ -f "$HOME/.bash_profile" ]; then . "$HOME/.bash_profile"\n` +
+      `elif [ -f "$HOME/.bash_login" ]; then . "$HOME/.bash_login"\n` +
+      `elif [ -f "$HOME/.profile" ]; then . "$HOME/.profile"\n` +
+      `fi\n` +
+      `# claude-term: report the shell's folder (OSC 7) so the tab can be named after it.\n` +
+      `__claude_term_cwd() { printf '\\e]7;file://%s%s\\a' "$HOSTNAME" "$PWD"; }\n` +
+      `PROMPT_COMMAND="__claude_term_cwd\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"\n` +
+      launcher
   )
-  chmodSync(shim, 0o755)
-  return { CLAUDE_TERM_BIN: binDir }
+  return {
+    // CHERE_INVOKING: Git Bash's /etc/profile would otherwise cd to $HOME
+    env: process.platform === 'win32' ? { CHERE_INVOKING: '1' } : {},
+    args: ['--rcfile', bashPath(rcfile), '-i'],
+    hooked: true
+  }
 }
 
 /**
@@ -167,7 +215,7 @@ export function buildSettingsOverlay(port: number, tabId: string, token: string)
   return JSON.stringify({
     // quoted: userData is under "Application Support" (path contains a space)
     // and the statusLine command string is executed through a shell
-    statusLine: { type: 'command', command: `'${installForwarder()}'` },
+    statusLine: { type: 'command', command: `'${bashPath(installForwarder())}'` },
     hooks: buildHooks(hookUrl)
   })
 }

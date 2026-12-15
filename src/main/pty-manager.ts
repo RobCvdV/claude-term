@@ -1,8 +1,8 @@
 import * as pty from 'node-pty'
-import { basename } from 'path'
 import type { TabId, TabLaunch } from '../shared/types'
 import { loginShellEnv, resolveClaudePath, resolveShell } from './shell-env'
-import { buildSettingsOverlay, setupClaudeLauncher } from './settings-overlay'
+import { buildSettingsOverlay, setupClaudeLauncher, shellKind } from './settings-overlay'
+import type { ShellKind } from './settings-overlay'
 
 /** Delay between the bracketed-paste close and the submitting \r, so the TUI
  *  ingests the paste as prompt text before Enter arrives. */
@@ -18,7 +18,7 @@ const BANG_MODE_DELAY_MS = 100
 const IMAGE_SUBMIT_BASE_MS = 350
 const IMAGE_SUBMIT_PER_IMAGE_MS = 300
 
-/** For non-zsh shells we can't hook rc startup, so inject the resume command
+/** For shells we can't hook rc startup of, inject the resume command
  *  into the PTY once the shell has had time to become interactive. */
 const RESUME_INJECT_MS = 1200
 
@@ -99,17 +99,17 @@ export class PtyManager {
     const prompt = launch?.prompt
     const setup = launch?.setup
     const [env, shell] = await Promise.all([loginShellEnv(), resolveShell()])
-    const launcherEnv = await setupClaudeLauncher(shell)
+    const shellLaunch = await setupClaudeLauncher(shell)
     const { port, token } = this.getServerInfo()
     const overlay = buildSettingsOverlay(port, tabId, token)
     const existing = this.tabs.get(tabId)
     const cols = existing?.cols ?? 80
     const rows = existing?.rows ?? 24
-    const isZsh = basename(shell).includes('zsh')
+    const hooked = shellLaunch.hooked
 
     const spawnEnv: { [key: string]: string } = {
       ...env,
-      ...launcherEnv,
+      ...shellLaunch.env,
       COLORTERM: 'truecolor',
       CLAUDE_TERM_TAB_ID: tabId,
       CLAUDE_TERM_PORT: String(port),
@@ -117,21 +117,30 @@ export class PtyManager {
       CLAUDE_TERM_SETTINGS: overlay
     }
     for (const key of NESTED_CLAUDE_ENV) delete spawnEnv[key]
-    // zsh resumes/attaches via our .zshrc (no race); other shells get PTY
-    // injection below. attach takes precedence over resume (mutually exclusive).
-    if (attach && isZsh) spawnEnv.CLAUDE_TERM_ATTACH = attach
-    else if (resume && isZsh) spawnEnv.CLAUDE_TERM_RESUME = resume
+    // zsh and bash resume/attach via our startup file (no race); other shells
+    // get PTY injection below. attach takes precedence over resume (exclusive).
+    if (attach && hooked) spawnEnv.CLAUDE_TERM_ATTACH = attach
+    else if (resume && hooked) spawnEnv.CLAUDE_TERM_RESUME = resume
     // the prompt travels in the env, so no shell quoting is involved
     if (prompt) spawnEnv.CLAUDE_TERM_PROMPT = prompt
     if (setup) spawnEnv.CLAUDE_TERM_SETUP = setup
 
-    const proc = pty.spawn(shell, ['-il'], {
-      name: 'xterm-256color',
-      cols,
-      rows,
-      cwd,
-      env: spawnEnv
-    })
+    let proc: pty.IPty
+    try {
+      proc = pty.spawn(shell, shellLaunch.args, {
+        name: 'xterm-256color',
+        cols,
+        rows,
+        cwd,
+        env: spawnEnv
+      })
+    } catch (err) {
+      // say so in the tab, which would otherwise just stay blank
+      const reason = err instanceof Error ? err.message : String(err)
+      this.emit.data(tabId, `\x1b[31mclaude-term could not start ${shell}: ${reason}\x1b[0m\r\n`)
+      this.emit.exit(tabId, 1)
+      return
+    }
 
     const tab: TabPty = { proc, cwd, cols, rows, exited: false, refusal: null }
     this.tabs.set(tabId, tab)
@@ -146,23 +155,15 @@ export class PtyManager {
       this.emit.exit(tabId, exitCode)
     })
 
-    if (!isZsh) {
-      // attach bypasses our `claude` wrapper (which appends --settings): the
-      // running agent already has its own settings, and `claude attach` rejects
-      // extra flags. Resolve the real binary so the shim's PATH shadowing of
-      // `claude` doesn't turn `claude attach` into `claude --settings … attach`.
+    if (!hooked) {
+      // attach runs the real binary, as the hooked shells' startup file does
       const realClaude = attach ? await resolveClaudePath() : null
-      const arg = prompt ? ' "$CLAUDE_TERM_PROMPT"' : ''
-      const run = attach
-        ? `"${realClaude}" attach ${attach}`
-        : resume
-          ? `claude --resume ${resume}${arg}`
-          : prompt
-            ? `claude${arg}`
-            : ''
-      const cmd = [setup && !attach ? 'eval "$CLAUDE_TERM_SETUP"' : '', run]
-        .filter(Boolean)
-        .join('; ')
+      const cmd = injectedCommand(shellKind(shell), {
+        attach: attach && realClaude ? { claude: realClaude, jobId: attach } : undefined,
+        resume,
+        prompt: !!prompt,
+        setup: !!setup
+      })
       if (cmd) {
         setTimeout(() => {
           const current = this.tabs.get(tabId)
@@ -337,4 +338,44 @@ export class PtyManager {
       new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))
     ])
   }
+}
+
+/**
+ * The line typed into a shell we can't hook (see RESUME_INJECT_MS): the setup
+ * command, then `claude` with a resume, attach or first prompt. The prompt and
+ * setup are read from the env (CLAUDE_TERM_PROMPT / _SETUP), so nothing typed
+ * here needs quoting beyond the variable reference, written per shell.
+ */
+export function injectedCommand(
+  kind: ShellKind,
+  opts: {
+    attach?: { claude: string; jobId: string }
+    resume?: string
+    prompt: boolean
+    setup: boolean
+  }
+): string {
+  const ps = kind === 'powershell'
+  const cmdExe = kind === 'cmd'
+  const promptRef = ps
+    ? '$env:CLAUDE_TERM_PROMPT'
+    : cmdExe
+      ? '%CLAUDE_TERM_PROMPT%'
+      : '$CLAUDE_TERM_PROMPT'
+  const arg = opts.prompt ? ` "${promptRef}"` : ''
+  const run = opts.attach
+    ? `${ps ? '& ' : ''}"${opts.attach.claude}" attach ${opts.attach.jobId}`
+    : opts.resume
+      ? `claude --resume ${opts.resume}${arg}`
+      : opts.prompt
+        ? `claude${arg}`
+        : ''
+  // cmd has no eval: a setup command there is skipped
+  const setupCmd =
+    opts.setup && !opts.attach && !cmdExe
+      ? ps
+        ? 'Invoke-Expression $env:CLAUDE_TERM_SETUP'
+        : 'eval "$CLAUDE_TERM_SETUP"'
+      : ''
+  return [setupCmd, run].filter(Boolean).join(cmdExe ? ' & ' : '; ')
 }

@@ -166,7 +166,8 @@ function makeWindow(bounds: WindowBounds | undefined): BrowserWindow {
     height: 800,
     ...bounds,
     show: false,
-    autoHideMenuBar: true,
+    // Windows users look for the menu bar; elsewhere Alt still shows it
+    autoHideMenuBar: process.platform !== 'win32',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {

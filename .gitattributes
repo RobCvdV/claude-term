@@ -1,0 +1,2 @@
+# Bash scripts run in Git Bash on Windows too: a CRLF checkout breaks them.
+*.sh text eol=lf
