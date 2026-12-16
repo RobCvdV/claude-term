@@ -1,3 +1,5 @@
+import type { AwakeSchedule } from 'claude-term-protocol'
+
 export type TabId = string
 
 export type ActivityState = 'starting' | 'busy' | 'idle' | 'needs-attention' | 'ended' | 'exited'
@@ -790,8 +792,12 @@ export interface AppSettings {
   tabKeysPerWindow: boolean
   /** reopen windows where they were; off when a window manager places them */
   restoreWindowBounds: boolean
-  /** hold off system sleep until then (epoch ms), set by /ct-awake */
+  /** hold off system sleep until then (epoch ms), set by /ct-awake, the awake clock or the schedule */
   awakeUntil: number | null
+  /** daily keep-awake times: starting or running inside one holds the Mac awake until its end */
+  awakeSchedule: AwakeSchedule
+  /** the end of the scheduled time last applied, so a hold you cancelled isn't taken up again */
+  awakeScheduleApplied: number | null
   /** poll Jenkins / CircleCI / Actions for build state, and Device Farm for e2e runs */
   ciPolling: boolean
   /** a PR'd branch this many commits behind main gets flagged */
