@@ -890,6 +890,8 @@ export interface TabLaunch {
   prompt?: string
   /** shell command run before claude, e.g. installing a fresh worktree's dependencies */
   setup?: string
+  /** start claude even without a prompt */
+  start?: boolean
 }
 
 /** ▶ session's next move for a card. */

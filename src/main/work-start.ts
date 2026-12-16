@@ -160,25 +160,48 @@ export async function addWorktree(
     } else {
       return { ok: false, error: 'no branch to check out' }
     }
-    const path = join(dirname(root), WORKTREES, basename(root), branch.replace(/[^\w.-]+/g, '-'))
-    if (!existsSync(path)) {
-      const add = exists
-        ? ['worktree', 'add', path, branch]
-        : [
-            'worktree',
-            'add',
-            ...(base ? ['--no-track'] : []),
-            '-b',
-            branch,
-            path,
-            ...(base ? [base] : [])
-          ]
-      await gitOrThrow(root, add, 60_000)
-    }
+    const path = await checkoutWorktree(root, branch, exists, base)
     return { ok: true, start: { root: path, branch, sure: true } }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
+}
+
+/**
+ * `branch` of `root` in its worktree, `<parent>/.worktrees/<repo>/<branch>`:
+ * added unless it is there already. A branch that doesn't exist yet starts at `base`.
+ */
+export async function checkoutWorktree(
+  root: string,
+  branch: string,
+  exists: boolean,
+  base: string | null
+): Promise<string> {
+  const path = join(dirname(root), WORKTREES, basename(root), branch.replace(/[^\w.-]+/g, '-'))
+  if (!existsSync(path)) {
+    const add = exists
+      ? ['worktree', 'add', path, branch]
+      : [
+          'worktree',
+          'add',
+          ...(base ? ['--no-track'] : []),
+          '-b',
+          branch,
+          path,
+          ...(base ? [base] : [])
+        ]
+    await gitOrThrow(root, add, 60_000)
+  } else {
+    const current = await gitOrThrow(path, ['branch', '--show-current'])
+    if (current !== branch) throw new Error(`${path} already holds ${current || 'a detached HEAD'}`)
+  }
+  return path
+}
+
+/** The main clone of the repo `dir` is in, also from inside one of its worktrees. */
+export async function mainClone(dir: string): Promise<string> {
+  const common = await gitOrThrow(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+  return dirname(common)
 }
 
 /** Conversations older than this are not worth resuming. */
@@ -346,12 +369,7 @@ export async function listWorktrees(
 /** Remove a worktree through its main clone; its branch stays. */
 export async function removeWorktree(root: string): Promise<{ ok: boolean; error?: string }> {
   try {
-    const common = await gitOrThrow(root, [
-      'rev-parse',
-      '--path-format=absolute',
-      '--git-common-dir'
-    ])
-    await gitOrThrow(dirname(common), ['worktree', 'remove', root], 30_000)
+    await gitOrThrow(await mainClone(root), ['worktree', 'remove', root], 30_000)
     heads.delete(root)
     return { ok: true }
   } catch (e) {

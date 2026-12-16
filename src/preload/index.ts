@@ -83,6 +83,8 @@ export interface ClaudeTermApi {
   resetTabs(): Promise<void>
   restartTab(tabId: TabId): Promise<void>
   pickFolder(): Promise<string | null>
+  /** a new tab in a fresh worktree of this tab's repo, on a branch or ticket */
+  openWorktree(tabId: TabId, target: string): Promise<{ ok: boolean; text: string }>
   openExternal(url: string): Promise<void>
   /** reveal a folder in Finder */
   openFolder(dir: string): Promise<void>
@@ -355,6 +357,7 @@ const api: ClaudeTermApi = {
   resetTabs: () => ipcRenderer.invoke('tab:reset'),
   restartTab: (tabId) => ipcRenderer.invoke('tab:restart', tabId),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  openWorktree: (tabId, target) => ipcRenderer.invoke('worktree:open', tabId, target),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   openFolder: (dir) => ipcRenderer.invoke('shell:openFolder', dir),
   folderContextMenu: (dir, tabId) => ipcRenderer.send('folder:contextMenu', dir, tabId),

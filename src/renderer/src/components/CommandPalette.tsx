@@ -25,8 +25,13 @@ interface Props {
   actions: PaletteAction[]
   branches: BranchHistoryEntry[]
   onSelectTab: (tabId: TabId) => void
+  /** start a session in a new worktree of the active tab's repo; absent outside a repo */
+  onWorktree?: (target: string) => void
   onClose: () => void
 }
+
+/** A query that could name a branch or a ticket. */
+const REF_RE = /^[\w./-]+$/
 
 interface Item {
   key: string
@@ -58,6 +63,7 @@ export function CommandPalette({
   actions,
   branches,
   onSelectTab,
+  onWorktree,
   onClose
 }: Props): React.JSX.Element {
   const [query, setQueryState] = useState('')
@@ -116,8 +122,21 @@ export function CommandPalette({
       shortcut: '⏎ copy',
       run: () => void navigator.clipboard.writeText(entry.branch)
     }))
-    return [...tabItems, ...branchItems, ...actionItems]
-  }, [tabs, statuses, activeId, actions, branches, query, onSelectTab])
+    const target = query.trim()
+    const worktreeItems: Item[] =
+      onWorktree && REF_RE.test(target)
+        ? [
+            {
+              key: 'worktree',
+              kind: 'action',
+              label: `New session in a worktree on ${target}`,
+              detail: statuses[activeId ?? '']?.cwd?.split('/').filter(Boolean).pop(),
+              run: () => onWorktree(target)
+            }
+          ]
+        : []
+    return [...tabItems, ...branchItems, ...actionItems, ...worktreeItems]
+  }, [tabs, statuses, activeId, actions, branches, query, onSelectTab, onWorktree])
 
   // the list can shrink under the highlight (e.g. a status change) — clamp it
   const sel = Math.min(selected, Math.max(0, items.length - 1))

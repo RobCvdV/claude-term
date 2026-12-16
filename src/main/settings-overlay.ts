@@ -133,7 +133,10 @@ export async function setupClaudeLauncher(shell: string): Promise<Record<string,
         `elif [[ -n "$CLAUDE_TERM_PROMPT" ]]; then\n` +
         `  __ctp="$CLAUDE_TERM_PROMPT"; unset CLAUDE_TERM_PROMPT\n` +
         `  claude "$__ctp"; unset __ctp\n` +
-        `fi\n`
+        `elif [[ -n "$CLAUDE_TERM_START" ]]; then\n` +
+        `  unset CLAUDE_TERM_START; claude\n` +
+        `fi\n` +
+        `unset CLAUDE_TERM_START\n`
     )
     return { ZDOTDIR: zdotdir }
   }

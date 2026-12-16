@@ -70,7 +70,7 @@ import { Pairing } from './companion/pairing'
 import { CompanionServer } from './companion/server'
 import { reachableAddress } from './companion/bind-address'
 import { StatusServer } from './status-server'
-import { listBranchRefs, listCommands, listDirs, searchFiles } from './completions'
+import { listBranchRefs, listBranches, listCommands, listDirs, searchFiles } from './completions'
 import {
   isWorkspaceRoot,
   resolveSwitchTarget,
@@ -134,6 +134,7 @@ import { repoDownloads } from './downloads'
 import { fetchMyIssues, fetchTodos } from './jira-client'
 import { mapMyJiraIssues } from './work-board-data'
 import { startTicket } from './jira-start'
+import { prepareWorktreeTab } from './worktree-tab'
 import { confirmAndMove } from './board-actions'
 import { jiraLabelsFor, ticketUrl, todoSearchUrl } from '../shared/jira-labels'
 import { sessionDoing, sessionLastAsk } from './session-summary'
@@ -1485,6 +1486,42 @@ export function registerIpc(
     ]
   }
 
+  // A new tab in a worktree of `tabId`'s repo: /ct-worktree and the ⌘K palette
+  const openWorktreeTab = async (
+    tabId: TabId,
+    target: string,
+    prompt = ''
+  ): Promise<{ ok: boolean; text: string }> => {
+    const cwd = status.getCwd(tabId)
+    if (!cwd) return { ok: false, text: 'no working directory' }
+    const res = await prepareWorktreeTab(cwd, target, prompt)
+    if (!res.ok) return { ok: false, text: res.error }
+    const what = `${res.created ? 'new branch ' : ''}${res.branch}`
+    const open = status.allSnapshots().find((s) => s.cwd === res.dir)
+    if (open) {
+      windows.activate(open.tabId)
+      return { ok: true, text: `${what} is already open in a tab` }
+    }
+    const win = windows.windowOfTab(tabId)
+    if (!win) return { ok: false, text: 'no terminal window' }
+    win.webContents.send('folder:openTab', res.dir, res.launch)
+    const jira = res.warnings.length ? ` — but Jira: ${res.warnings.join('; ')}` : ''
+    return { ok: true, text: `Opened ${what} in a new worktree tab${jira}` }
+  }
+
+  ipcMain.handle('worktree:open', async (e, tabId: TabId, target: string) => {
+    const res = await openWorktreeTab(tabId, target)
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!res.ok && win) {
+      void dialog.showMessageBox(win, {
+        type: 'warning',
+        message: `No worktree for ${target}`,
+        detail: res.text
+      })
+    }
+    return res
+  })
+
   // the box's app commands, run or completed for the mod's slash commands
   const modCommands: ModCommandDeps = {
     cwd: (tabId) => status.getCwd(tabId),
@@ -1509,6 +1546,11 @@ export function registerIpc(
     pickup: async (tabId, key) => {
       const cwd = status.getCwd(tabId)
       return cwd ? startTicket(cwd, key, null) : { ok: false, error: 'no working directory' }
+    },
+    worktree: (tabId, target, prompt) => openWorktreeTab(tabId, target, prompt),
+    branchNames: async (tabId, query) => {
+      const cwd = status.getCwd(tabId)
+      return cwd ? listBranches(cwd, query) : []
     },
     setColor: (tabId, color) => windows.sendForTab(tabId, 'tab:color', tabId, color),
     createFile: (tabId, path) => createWithFolders(windows.windowOfTab(tabId), tabId, path),

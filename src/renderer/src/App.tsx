@@ -1019,6 +1019,11 @@ export default function App(): React.JSX.Element {
           actions={paletteActions}
           branches={recentBranches}
           onSelectTab={setActiveId}
+          onWorktree={
+            activeId && statuses[activeId]?.git
+              ? (target) => void window.claudeTerm.openWorktree(activeId, target)
+              : undefined
+          }
           onClose={() => {
             setShowPalette(false)
             if (activeId) restoreFocus(activeId)

@@ -100,7 +100,11 @@ Settings (or ⌘K → **Use the prompt box**) for an editor under the terminal:
   Without the box, `/ct-color`, `/ct-add-file`, `/ct-edit`, `/ct-switch`, `/ct-npm` and `/ct-remove-dir` are Claude Code
   slash commands (from the app's term-bridge mod), with the same argument completion. So is
   `/ct-pickup MTX-…`: it completes your open tickets and the folder's to-do list with their titles,
-  then does what **Start Branch** in the Jira dropdown does. `/ct-claudia-status`,
+  then does what **Start Branch** in the Jira dropdown does. `/ct-worktree <branch|ticket> [first prompt]`
+  opens a new tab with a session in a fresh worktree of this repo (under `.worktrees/` next to it,
+  with `worktreeSetup` run first), so the tab shows that folder and branch from the start: an
+  existing branch is checked out, a new one starts from the default branch, and a ticket gets its
+  branch and moves to Active. `/ct-claudia-status`,
   `/ct-claudia-waiting` and `/ct-claudia-board` ask [Claudia](https://github.com/RobCvdV/ai-face),
   when she is paired, to tell you where this session is at, which sessions are waiting for
   you, or what on the Work board needs you. `/ct-summon-claudia` starts her installed app
@@ -261,7 +265,8 @@ One window per tab for everything the project has to read and edit.
 `⌘K` jumps to a tab (by title, folder or branch), runs an app action, or **recalls a branch** you
 worked on: every branch seen in any tab is remembered, and a repo's `git reflog` is mined the
 first time it shows up — so typing `MTX-10302` finds a branch from weeks ago. `Enter` copies its
-name.
+name. The last row, **New session in a worktree on …**, does what `/ct-worktree` does for the
+active tab's repo, also from a plain terminal tab.
 
 ### Activity hours → Jira
 

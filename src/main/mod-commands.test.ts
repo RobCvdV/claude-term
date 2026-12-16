@@ -38,6 +38,11 @@ function deps(over: Partial<ModCommandDeps> = {}): ModCommandDeps {
     setAwakeUntil: vi.fn(),
     editFile: vi.fn(async (_t: string, arg: string) => ({ ok: true, text: `Opened ${arg}` })),
     files: vi.fn(async () => ['src/a.ts', 'README.md']),
+    worktree: vi.fn(async (_t: string, target: string) => ({
+      ok: true,
+      text: `Opened ${target} in a new worktree tab`
+    })),
+    branchNames: vi.fn(async () => ['feature/x']),
     ...over
   }
 }
@@ -103,6 +108,21 @@ describe('runModCommand', () => {
     expect((await runModCommand(none, 't', 'ct-claudia-status', '')).text).toBe(
       "Claudia isn't connected."
     )
+  })
+
+  it('/ct-worktree opens a worktree tab on a branch or ticket, with an optional prompt', async () => {
+    const d = deps()
+    expect((await runModCommand(d, 't', 'ct-worktree', 'MTX-12  look at the login')).text).toBe(
+      'Opened MTX-12 in a new worktree tab'
+    )
+    expect(d.worktree).toHaveBeenCalledWith('t', 'MTX-12', 'look at the login')
+    await runModCommand(d, 't', 'ct-worktree', 'feature/y')
+    expect(d.worktree).toHaveBeenLastCalledWith('t', 'feature/y', '')
+    expect((await runModCommand(d, 't', 'ct-worktree', ' ')).text).toMatch(/^Usage/)
+    expect((await completeModCommand(d, 't', 'ct-worktree', 'login')).map((s) => s.text)).toEqual([
+      'MTX-12',
+      'feature/x'
+    ])
   })
 
   it('/ct-awake sets, tells and ends the time the Mac stays awake', async () => {
