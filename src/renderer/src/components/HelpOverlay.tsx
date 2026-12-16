@@ -52,8 +52,8 @@ function HowTo(): React.JSX.Element {
       <section>
         <h3>Getting around</h3>
         <Keys k="⌘K">
-          Command palette — fuzzy-jump to a tab, recall a recent branch (Enter copies its name), or
-          run an action
+          Command palette — fuzzy-jump to a tab, resume an ended session (by name, ticket or
+          folder), recall a recent branch (Enter copies its name), or run an action
         </Keys>
         <Keys k="⌘E">
           Mission control window — every tab at a glance; opens or comes to the front, from any

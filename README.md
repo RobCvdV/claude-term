@@ -261,7 +261,8 @@ One window per tab for everything the project has to read and edit.
 
 ### Branches, tickets and the palette
 
-`⌘K` jumps to a tab (by title, folder or branch), runs an app action, or **recalls a branch** you
+`⌘K` jumps to a tab (by name, folder, branch or ticket), **resumes an ended session** in a new tab
+(by its name, an earlier name, its ticket or a folder), runs an app action, or **recalls a branch** you
 worked on: every branch seen in any tab is remembered, and a repo's `git reflog` is mined the
 first time it shows up — so typing `MTX-10302` finds a branch from weeks ago. `Enter` copies its
 name.

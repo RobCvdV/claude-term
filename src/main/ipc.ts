@@ -145,6 +145,8 @@ import { parseRemote, type RepoRef } from '../shared/repo-links'
 import { summonClaudia } from './claudia'
 import { SessionIndex } from './session-index'
 import { SessionNaming } from './session-naming'
+import { searchSessions } from '../shared/session-search'
+import type { SessionMatch } from 'claude-term-protocol'
 import { updateNow } from './updater'
 import type {
   JiraTodoGroup,
@@ -193,6 +195,8 @@ export interface AppServices {
   /** one name per session, held by Claude Code */
   naming: SessionNaming
   sessionIndex: SessionIndex
+  /** sessions, open or ended, best match first */
+  findSessions: (query: string) => SessionMatch[]
   /** when each session last stopped working */
   sessionClock: SessionClock
   screens: ScreenRequests
@@ -218,6 +222,15 @@ export function createServices(windows: TerminalWindows): AppServices {
     changed: (tabId) => status.setSessionName(tabId, naming.display(tabId))
   })
   status.hookReply = (tabId, evt) => naming.hookReply(status.snapshot(tabId), evt)
+  const findSessions = (query: string): SessionMatch[] => {
+    const live = new Map(
+      status
+        .allSnapshots()
+        .filter((s) => s.claudeActive && s.sessionId)
+        .map((s) => [s.sessionId!, s.tabId] as const)
+    )
+    return searchSessions(sessionIndex.all(), query, (id) => live.get(id) ?? null)
+  }
   // a checkpoint pins a commit with a ref, so eviction has to release it
   const checkpoints = new CheckpointStore((cp) => void dropCheckpoint(cp))
   // Prompts held open for a companion device. Until one is connected canPark
@@ -327,6 +340,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     tabTitle: (tabId) => naming.display(tabId) ?? windows.titleOf(tabId),
     aliasesOf: (tabId) => naming.recordOf(tabId)?.aliases ?? [],
     rename: (tabId, name) => naming.rename(tabId, name),
+    findSessions,
     focusTab: (tabId) => windows.activate(tabId),
     awake: {
       state: () => awakeState(appSettings()),
@@ -555,6 +569,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     hub,
     naming,
     sessionIndex,
+    findSessions,
     screens,
     releaseSleepBlocker
   }
@@ -717,6 +732,7 @@ export function registerIpc(
   ipcMain.handle('session:rename', (_e, tabId: TabId, name: string) =>
     services.naming.rename(tabId, String(name))
   )
+  ipcMain.handle('sessions:find', (_e, query: string) => services.findSessions(String(query ?? '')))
   ipcMain.handle('tab:close', async (_e, tabId: TabId) => {
     await disposeTab(tabId, tabResources)
     windows.release(tabId)

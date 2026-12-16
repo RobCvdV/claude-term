@@ -1026,6 +1026,8 @@ export default function App(): React.JSX.Element {
           actions={paletteActions}
           branches={recentBranches}
           onSelectTab={setActiveId}
+          findSessions={window.claudeTerm.findSessions}
+          onResume={(s) => void openTab(s.folders[0], undefined, s.sessionId)}
           onClose={() => {
             setShowPalette(false)
             if (activeId) restoreFocus(activeId)

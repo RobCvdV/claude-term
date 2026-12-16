@@ -9,7 +9,8 @@ import type {
   BoardItem,
   ClientFrame,
   CompanionSession,
-  ProjectInfo
+  ProjectInfo,
+  SessionMatch
 } from 'claude-term-protocol'
 import type { TabId, TabStatus } from '../../shared/types'
 import type { Presence } from '../presence'
@@ -56,7 +57,13 @@ export function toSession(
 export interface AssistantHooks {
   board: () => Promise<BoardItem[]>
   projects: () => Promise<ProjectInfo[]>
-  open: (req: { folder?: string; itemId?: string; prompt?: string }) => Promise<OpenResult>
+  /** one of `folder`, `itemId` or `sessionId` (focus its tab, or resume it when it ended) */
+  open: (req: {
+    folder?: string
+    itemId?: string
+    sessionId?: string
+    prompt?: string
+  }) => Promise<OpenResult>
 }
 
 /** The keep-awake hold, for every device to show and set. */
@@ -92,6 +99,8 @@ export interface CompanionHubDeps {
   aliasesOf?: (tabId: TabId) => string[]
   /** Rename the tab's live session; false when it has none. */
   rename?: (tabId: TabId, name: string) => boolean
+  /** Sessions, open or ended, matching what a device searched for. */
+  findSessions?: (query: string) => SessionMatch[]
   /** Bring the tab's window forward and switch to the tab. */
   focusTab?: (tabId: TabId) => void
   /** Until when the Mac is kept awake; devices are told only when this is given. */
@@ -426,13 +435,14 @@ export class CompanionHub {
       }
 
       case 'openSession': {
-        const { requestId, folder, itemId, prompt } = frame
+        const { requestId, folder, itemId, sessionId, prompt } = frame
         const refuse = (message: string): void =>
           server.sendTo(deviceId, { type: 'error', code: 'not-started', message })
         if (!this.assistant) return refuse('this host cannot start sessions')
-        if (!folder === !itemId) return refuse('give a folder or a board item, not both')
+        if ([folder, itemId, sessionId].filter(Boolean).length !== 1)
+          return refuse('give one of a folder, a board item or a session')
         void this.assistant
-          .open({ folder, itemId, prompt })
+          .open({ folder, itemId, sessionId, prompt })
           .catch((err: unknown) => ({ ok: false as const, error: String(err) }))
           .then((res) =>
             res.ok
@@ -441,6 +451,14 @@ export class CompanionHub {
           )
         return
       }
+
+      case 'findSessions':
+        server.sendTo(deviceId, {
+          type: 'foundSessions',
+          requestId: frame.requestId,
+          sessions: this.deps.findSessions?.(frame.query) ?? []
+        })
+        return
 
       case 'rename':
         if (!this.deps.rename?.(frame.tabId, frame.name)) {

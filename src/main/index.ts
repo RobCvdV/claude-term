@@ -266,6 +266,27 @@ app.whenReady().then(async () => {
     status: services.status,
     refresh: () => board.refresh()
   }
+  /** A session found by search: its tab when it is open, else resumed in a new one. */
+  const openSession = async (
+    sessionId: string,
+    prompt?: string
+  ): Promise<{ ok: true; folder: string | null } | { ok: false; error: string }> => {
+    const live = services.status
+      .allSnapshots()
+      .find((s) => s.claudeActive && s.sessionId === sessionId)
+    if (live) {
+      windows.activate(live.tabId)
+      if (prompt) services.queue.submit(live.tabId, prompt)
+      return { ok: true, folder: live.cwd }
+    }
+    const folder = services.sessionIndex.get(sessionId)?.folders[0]
+    if (!folder) return { ok: false, error: 'no such session' }
+    const win = windows.focusedOrPrimary()
+    if (!win) return { ok: false, error: 'no terminal window' }
+    bringForward(win)
+    win.webContents.send('folder:openTab', folder, prompt ? { prompt } : undefined, sessionId)
+    return { ok: true, folder }
+  }
   services.hub.assistant = {
     board: async () =>
       boardItems(await viewed(), services.status.allSnapshots(), (tabId) =>
@@ -277,8 +298,9 @@ app.whenReady().then(async () => {
         repo: `${r.ref.owner}/${r.ref.repo}`,
         worktree: isWorktree(r.root)
       })),
-    open: async ({ folder, itemId, prompt }) => {
+    open: async ({ folder, itemId, sessionId, prompt }) => {
       const win = windows.focusedOrPrimary()
+      if (sessionId) return openSession(sessionId, prompt)
       if (itemId) {
         const item = boardItem(itemId)
         if (!item) return { ok: false, error: 'that card is no longer on the board' }

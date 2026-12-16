@@ -62,6 +62,7 @@ import type {
   WindowBoot
 } from '../shared/types'
 import type { FolderChip } from '../shared/status-folders'
+import type { SessionMatch } from 'claude-term-protocol'
 
 export interface ClaudeTermApi {
   /** the OS this is running on ('darwin', 'win32', 'linux') — for wording that
@@ -84,6 +85,8 @@ export interface ClaudeTermApi {
   restartTab(tabId: TabId): Promise<void>
   /** Rename the tab's live Claude session; false when it has none. */
   renameSession(tabId: TabId, name: string): Promise<boolean>
+  /** Sessions, open or ended, by name, earlier name, ticket or folder; best match first. */
+  findSessions(query: string): Promise<SessionMatch[]>
   pickFolder(): Promise<string | null>
   openExternal(url: string): Promise<void>
   /** reveal a folder in Finder */
@@ -357,6 +360,7 @@ const api: ClaudeTermApi = {
   resetTabs: () => ipcRenderer.invoke('tab:reset'),
   restartTab: (tabId) => ipcRenderer.invoke('tab:restart', tabId),
   renameSession: (tabId, name) => ipcRenderer.invoke('session:rename', tabId, name),
+  findSessions: (query) => ipcRenderer.invoke('sessions:find', query),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   openFolder: (dir) => ipcRenderer.invoke('shell:openFolder', dir),
