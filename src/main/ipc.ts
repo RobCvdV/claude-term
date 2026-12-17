@@ -239,10 +239,10 @@ export function createServices(windows: TerminalWindows): AppServices {
     snapshots: () => status.allSnapshots(),
     snapshot: (tabId) => status.snapshot(tabId),
     isReadOnly: (sessionId) => !!sessionIndex.get(sessionId)?.readOnly,
-    setReadOnly: (sessionId) =>
+    setReadOnly: (sessionId, on) =>
       sessionIndex.put({
         ...(sessionIndex.get(sessionId) ?? blankRecord(sessionId, Date.now())),
-        readOnly: true
+        readOnly: on
       }),
     name: (tabId) => naming.display(tabId) ?? windows.titleOf(tabId) ?? 'another session',
     fromSettings: settingsDirs,

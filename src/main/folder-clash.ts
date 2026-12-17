@@ -34,7 +34,7 @@ export interface GuardDeps {
   snapshots: () => TabStatus[]
   snapshot: (tabId: TabId) => TabStatus | null
   isReadOnly: (sessionId: string) => boolean
-  setReadOnly: (sessionId: string) => void
+  setReadOnly: (sessionId: string, on: boolean) => void
   name: (tabId: TabId) => string
   fromSettings: (cwd: string) => string[]
   home: string
@@ -52,6 +52,9 @@ export interface GuardDeps {
 const READ_ONLY_NOTE =
   'claude-term: this session started read-only, because another session writes in its folder.' +
   ' Read, search and answer, but change no files there.'
+
+const WRITABLE_NOTE =
+  'claude-term: this session is no longer read-only: no other session writes in its folder now.'
 
 /**
  * One writing session per folder. A second session that starts in a folder
@@ -113,6 +116,12 @@ export class FolderGuard {
     if (evt.hook_event_name !== 'SessionStart' || typeof evt.session_id !== 'string') return
     const snap = this.deps.snapshot(tabId)
     if (!snap) return
+    // /clear starts a new session in the same tab: it stays what the old one was
+    const prev = snap.sessionId
+    if (this.started.has(tabId) && evt.source === 'clear' && prev && prev !== evt.session_id) {
+      if (this.deps.isReadOnly(prev)) this.deps.setReadOnly(evt.session_id, true)
+      return
+    }
     const cwd = typeof evt.cwd === 'string' && evt.cwd ? evt.cwd : snap.cwd
     this.start(tabId, evt.session_id, writingFolders({ ...snap, cwd }, this.deps.fromSettings), cwd)
   }
@@ -152,8 +161,16 @@ export class FolderGuard {
     if (this.started.has(tabId)) return
     this.started.add(tabId)
     this.seen.set(tabId, folders)
-    if (this.wantReadOnly.delete(tabId)) this.deps.setReadOnly(sessionId)
-    else if (!this.restored.delete(tabId)) this.check(tabId, sessionId, folders, true, cwd)
+    if (this.wantReadOnly.delete(tabId)) this.deps.setReadOnly(sessionId, true)
+    else if (this.restored.delete(tabId)) {
+      // a restored session comes back as it was
+    } else if (this.deps.isReadOnly(sessionId)) {
+      // read-only only ever answered a clash: resumed in a free folder, it may write again
+      if (!this.holderFor(folders, tabId)) {
+        this.deps.setReadOnly(sessionId, false)
+        this.notes.set(tabId, WRITABLE_NOTE)
+      }
+    } else this.check(tabId, sessionId, folders, true, cwd)
     this.deps.changed(tabId)
   }
 
@@ -195,7 +212,7 @@ export class FolderGuard {
       this.deps.goto(b.holder.tabId)
       this.deps.endSession(tabId)
     } else {
-      this.deps.setReadOnly(b.sessionId)
+      this.deps.setReadOnly(b.sessionId, true)
     }
     this.blocked.delete(tabId)
     this.deps.changed(tabId)

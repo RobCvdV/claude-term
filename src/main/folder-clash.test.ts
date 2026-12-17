@@ -31,7 +31,7 @@ function setup(choice: ClashChoice = 'later', settings: Record<string, string[]>
     snapshots: () => [...tabs.values()],
     snapshot: (id) => tabs.get(id) ?? null,
     isReadOnly: (id) => readOnly.has(id),
-    setReadOnly: (id) => void readOnly.add(id),
+    setReadOnly: (id, on) => void (on ? readOnly.add(id) : readOnly.delete(id)),
     name: (id) => `name ${id}`,
     fromSettings: (cwd) => settings[cwd] ?? [],
     home: HOME,
@@ -180,6 +180,25 @@ describe('FolderGuard', () => {
     expect(g.guard.clash('b')).toBeNull()
   })
 
+  it('a read-only session resumed in a free folder may write again', () => {
+    const g = setup()
+    g.readOnly.add('s-b')
+    g.startIn(tab('b'))
+    expect(g.readOnly.has('s-b')).toBe(false)
+    const reply = g.prompt('b') as { hookSpecificOutput: { additionalContext: string } }
+    expect(reply.hookSpecificOutput.additionalContext).toMatch(/no longer read-only/)
+  })
+
+  it('a read-only session resumed beside a writer stays read-only, unasked', () => {
+    const g = setup()
+    g.put(tab('a'))
+    g.readOnly.add('s-b')
+    g.startIn(tab('b'))
+    expect(g.readOnly.has('s-b')).toBe(true)
+    expect(g.guard.clash('b')).toBeNull()
+    expect(g.deps.ask).not.toHaveBeenCalled()
+  })
+
   it('/clear in the same tab is no second session', () => {
     const g = setup()
     g.put(tab('a'))
@@ -191,6 +210,15 @@ describe('FolderGuard', () => {
       cwd: `${HOME}/Dev/app`
     })
     expect(g.guard.clash('b')).toBeNull()
+  })
+
+  it('/clear keeps a read-only session read-only', () => {
+    const g = setup('readOnly')
+    g.readOnly.add('s-b')
+    g.put(tab('a'))
+    g.startIn(tab('b'))
+    g.guard.onHook('b', { hook_event_name: 'SessionStart', session_id: 's-b2', source: 'clear' })
+    expect(g.readOnly.has('s-b2')).toBe(true)
   })
 
   it("blocks an /add-dir of another session's folder, without a worktree offer", async () => {
