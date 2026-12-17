@@ -383,7 +383,9 @@ app.whenReady().then(async () => {
 
   // First-run: offer to install the global activity-logging hook (feeds the
   // 🕐 Activity hours view). Idempotent + merge-only; never blocks startup.
-  void ensureActivityHook(frontWindow).then(() => migrateLegacyLog().catch(() => {}))
+  void ensureActivityHook(frontWindow).then(() => {
+    if (app.isPackaged) migrateLegacyLog().catch(() => {})
+  })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) windows.createFresh()

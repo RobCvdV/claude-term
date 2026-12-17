@@ -163,13 +163,15 @@ interface Ref {
 /**
  * The bucket of each beat of one session, in time order. A ticket comes from,
  * in turn: a ticket the beat itself names, the branch of the folder worked in
- * (unless the tracker says the session left that ticket), the agent's (or the
- * main agent's) last named ticket, the session's one tracked ticket.
+ * (unless the tracker says the session left that ticket), and on work paths:
+ * the agent's (or the main agent's) last named ticket, the session folder's
+ * branch, the session's one tracked ticket.
  */
 function attribute(evs: RawEvent[], projects: Set<string>): Bucketed[] {
   let turn = 0
   let tracked: string[] = []
   let left: string[] = []
+  let sessionBranch = ''
   const refs = new Map<string, Ref>()
   const places = new Map<string, { dir: string; branch: string; turn: number }>()
   const live = (r: Ref | undefined, ts: number): Ref | null =>
@@ -180,8 +182,9 @@ function attribute(evs: RawEvent[], projects: Set<string>): Bucketed[] {
     if (ev.event === 'UserPromptSubmit' && !agent) turn++
     if (ev.tracked) {
       tracked = ev.tracked
-      left = ev.left ?? []
+      left = (ev.left ?? []).filter((k) => !ev.tracked!.includes(k))
     }
+    if (!ev.dir) sessionBranch = ev.branch
     const named = (ev.refs ?? []).filter((k) => projects.has(projectOf(k)))
     const own = named.length === 1 ? named[0] : null
     const kind = ev.kind === 'act' ? 'act' : 'turn'
@@ -198,13 +201,20 @@ function attribute(evs: RawEvent[], projects: Set<string>): Bucketed[] {
       if (last?.turn === turn) place = last
     }
 
+    const onTicket = (branch: string): string | null => {
+      const t = branchTicket(branch)
+      return t && !left.includes(t) ? t : null
+    }
     const fromBranch = branchTicket(place.branch)
     const ticket =
       own ??
-      (fromBranch && !left.includes(fromBranch) ? fromBranch : null) ??
-      live(refs.get(agent), ev.ts)?.key ??
-      (agent ? live(refs.get(''), ev.ts)?.key : null) ??
-      (tracked.length === 1 ? tracked[0] : null)
+      onTicket(place.branch) ??
+      (isWorkPath(place.dir)
+        ? (live(refs.get(agent), ev.ts)?.key ??
+          (agent ? live(refs.get(''), ev.ts)?.key : null) ??
+          onTicket(sessionBranch) ??
+          (tracked.length === 1 ? tracked[0] : null))
+        : null)
     if (!ticket) return classify(place.dir, place.branch)
     return {
       key: ticket,
@@ -418,16 +428,16 @@ export function aggregateActivity(events: RawEvent[], opts: AggregateOptions): A
 
 /** Log files holding beats from `fromDate` (YYYY-MM-DD) on: the month files,
  *  plus a legacy single file not migrated yet. */
-function logFiles(fromDate?: string): string[] {
-  const out = [LEGACY_LOG, `${LEGACY_LOG}.migrating`].filter((f) => existsSync(f))
+export function logFiles(fromDate?: string, dir = LOG_DIR, legacy = LEGACY_LOG): string[] {
+  const out = [legacy, `${legacy}.migrating`].filter((f) => existsSync(f))
   let names: string[] = []
   try {
-    names = readdirSync(LOG_DIR).filter((n) => /^\d{4}-\d{2}\.jsonl$/.test(n))
+    names = readdirSync(dir).filter((n) => /^\d{4}-\d{2}\.jsonl$/.test(n))
   } catch {
     /* no beats yet */
   }
   const fromMonth = fromDate?.slice(0, 7) ?? ''
-  for (const n of names.sort()) if (n.slice(0, 7) >= fromMonth) out.push(join(LOG_DIR, n))
+  for (const n of names.sort()) if (n.slice(0, 7) >= fromMonth) out.push(join(dir, n))
   return out
 }
 
@@ -476,9 +486,9 @@ function readEvents(fromDate?: string): RawEvent[] {
 
 /** Move the legacy single log into month files, once. Lines a crash left
  *  behind may be copied twice; equal beats add no time. */
-export async function migrateLegacyLog(): Promise<void> {
-  const moving = `${LEGACY_LOG}.migrating`
-  if (existsSync(LEGACY_LOG) && !existsSync(moving)) await rename(LEGACY_LOG, moving)
+export async function migrateLegacyLog(dir = LOG_DIR, legacy = LEGACY_LOG): Promise<void> {
+  const moving = `${legacy}.migrating`
+  if (existsSync(legacy) && !existsSync(moving)) await rename(legacy, moving)
   if (!existsSync(moving)) return
   const byMonth = new Map<string, string[]>()
   for (const line of (await readFile(moving, 'utf8')).split('\n')) {
@@ -489,9 +499,9 @@ export async function migrateLegacyLog(): Promise<void> {
     if (arr) arr.push(line)
     else byMonth.set(month, [line])
   }
-  await mkdir(LOG_DIR, { recursive: true })
+  await mkdir(dir, { recursive: true })
   for (const [month, lines] of byMonth) {
-    await appendFile(join(LOG_DIR, `${month}.jsonl`), lines.join('\n') + '\n')
+    await appendFile(join(dir, `${month}.jsonl`), lines.join('\n') + '\n')
   }
   await unlink(moving)
 }

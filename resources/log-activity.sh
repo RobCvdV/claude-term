@@ -78,29 +78,36 @@ esac
 
 # The repo holding a folder and its branch, read from .git/HEAD (no git process;
 # a worktree's .git file points at its own HEAD).
-repo="" branch=""
-d=${target:-$cwd}
-while [ -n "$d" ]; do
-    if [ -e "$d/.git" ]; then
-        gitdir="$d/.git"
-        if [ -f "$gitdir" ]; then
-            read -r line < "$gitdir"
-            gitdir=${line#gitdir: }
-            case $gitdir in /*) ;; *) gitdir="$d/$gitdir" ;; esac
+find_repo() {
+    local d=$1 gitdir line head_ref
+    repo="" branch=""
+    while [ -n "$d" ]; do
+        if [ -e "$d/.git" ]; then
+            gitdir="$d/.git"
+            if [ -f "$gitdir" ]; then
+                read -r line < "$gitdir"
+                gitdir=${line#gitdir: }
+                case $gitdir in /*) ;; *) gitdir="$d/$gitdir" ;; esac
+            fi
+            head_ref=""
+            read -r head_ref < "$gitdir/HEAD" 2>/dev/null
+            case $head_ref in
+                "ref: refs/heads/"*) branch=${head_ref#ref: refs/heads/} ;;
+                "") ;;
+                *) branch=HEAD ;;
+            esac
+            repo=$d
+            return
         fi
-        head_ref=""
-        read -r head_ref < "$gitdir/HEAD" 2>/dev/null
-        case $head_ref in
-            "ref: refs/heads/"*) branch=${head_ref#ref: refs/heads/} ;;
-            "") ;;
-            *) branch=HEAD ;;
-        esac
-        repo=$d
-        break
-    fi
-    [ "${d%/*}" = "$d" ] && break
-    d=${d%/*}
-done
+        [ "${d%/*}" = "$d" ] && return
+        d=${d%/*}
+    done
+}
+
+# A target outside any repo (scratch files, settings) says nothing about the
+# work: log the session folder's branch instead.
+[ -n "$target" ] && find_repo "$target"
+[ -z "$repo" ] && target="" && find_repo "$cwd"
 
 esc() {
     local v=${1//\\/\\\\}
@@ -109,7 +116,7 @@ esc() {
 }
 
 line="$head"
-[ -n "$target" ] && line="$line,\"dir\":\"$(esc "${repo:-$target}")\""
+[ -n "$target" ] && line="$line,\"dir\":\"$(esc "$repo")\""
 line="$line,\"branch\":\"$(esc "$branch")\""
 
 # The ai-commander tracker's tickets for this session, once per turn.

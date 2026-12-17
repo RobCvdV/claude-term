@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import {
   aggregateActivity,
+  logFiles,
   mergeBlocks,
+  migrateLegacyLog,
   parseBeats,
   workSpans,
   type RawEvent
@@ -270,6 +275,31 @@ describe('aggregateActivity — which ticket the work was for', () => {
     expect(h['MTX-1']).toBeUndefined()
   })
 
+  it('keeps the session folder’s ticket while reading another repo’s main branch', () => {
+    const h = hours([
+      { ...prompt(9, 0), branch: 'bugfix/MTX-1-x' },
+      ...work(9, 1, 20, { dir: OTHER, branch: 'develop', tool: 'Read' })
+    ])
+    expect(h['MTX-1']).toBe(0.35)
+  })
+
+  it('bills no ticket for a personal project, even when the session is tracked', () => {
+    const h = hours([
+      { ...prompt(9, 0), cwd: HOBBY, branch: 'main', tracked: ['MTX-12'] },
+      ...beats('s', HOBBY, 'main', [9, 1], 20).map((b) => ({ ...b, event: 'PostToolUse' }))
+    ])
+    expect(h['MTX-12']).toBeUndefined()
+    expect(h['synthor:main']).toBe(0.35)
+  })
+
+  it('does not leave a ticket the session was tracked under again', () => {
+    const h = hours([
+      { ...prompt(9, 0), branch: 'bugfix/MTX-1-x', tracked: ['MTX-1', 'MTX-2'], left: ['MTX-1'] },
+      ...work(9, 1, 20, { branch: 'bugfix/MTX-1-x' })
+    ])
+    expect(h['MTX-1']).toBe(0.35)
+  })
+
   it('ignores KEY-1 shapes that are not ticket projects', () => {
     const h = hours([...known, prompt(9, 0, { refs: ['UTF-8'], kind: 'turn' }), ...work(9, 1, 10)])
     expect(h['UTF-8']).toBeUndefined()
@@ -296,5 +326,34 @@ describe('parseBeats', () => {
     )
     expect(beats).toHaveLength(2)
     expect(beats[1]).toMatchObject({ agent: 'x', dir: '/b', refs: ['MTX-1'], kind: 'act' })
+  })
+})
+
+describe('log files', () => {
+  it('moves the single legacy log into month files and reads only the months asked for', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ct-log-'))
+    try {
+      const legacy = join(dir, 'activity-hours.jsonl')
+      const months = join(dir, 'activity-hours')
+      const nov = new Date(2026, 10, 30, 12).getTime() / 1000
+      const dec = new Date(2026, 11, 1, 12).getTime() / 1000
+      writeFileSync(
+        legacy,
+        `{"ts":${nov},"session":"s","cwd":"/a","branch":"m"}\n{"ts":${dec},"session":"s","cwd":"/a","branch":"m"}\n`
+      )
+      expect(logFiles(undefined, months, legacy)).toEqual([legacy])
+      await migrateLegacyLog(months, legacy)
+      expect(readdirSync(dir).sort()).toEqual(['activity-hours'])
+      expect(readdirSync(months).sort()).toEqual(['2026-11.jsonl', '2026-12.jsonl'])
+      expect(parseBeats(readFileSync(join(months, '2026-12.jsonl'), 'utf8'))[0].ts).toBe(dec)
+      expect(logFiles('2026-12-01', months, legacy)).toEqual([join(months, '2026-12.jsonl')])
+      // nothing left to move: a second run is a no-op
+      await migrateLegacyLog(months, legacy)
+      expect(
+        readFileSync(join(months, '2026-11.jsonl'), 'utf8').split('\n').filter(Boolean)
+      ).toHaveLength(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

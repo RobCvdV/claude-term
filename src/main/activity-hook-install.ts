@@ -106,6 +106,8 @@ function install(): void {
 }
 
 export async function ensureActivityHook(getWindow: () => BrowserWindow | null): Promise<void> {
+  // A dev build shares the real ~/.claude: it must not swap the installed app's hook.
+  if (!app.isPackaged) return
   let settings: Settings = {}
   let unparseable = false
   const path = settingsPath()

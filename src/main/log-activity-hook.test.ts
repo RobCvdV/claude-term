@@ -72,6 +72,12 @@ describe.skipIf(!hasJq)('log-activity.sh', () => {
     expect(b!.dir).toBeUndefined()
   })
 
+  it('ignores a target outside any repo', () => {
+    const b = beat(tool('Write', { file_path: join(home, 'scratch', 'notes.md') }))
+    expect(b).toMatchObject({ branch: 'master' })
+    expect(b!.dir).toBeUndefined()
+  })
+
   it('follows cd and git -C in a Bash command, and logs the subagent', () => {
     expect(
       beat(tool('Bash', { command: `cd '${wt}' && npm test` }, {}, { agent_id: 'ag1' }))
