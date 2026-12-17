@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'fs'
+import { existsSync, readdirSync, readFileSync } from 'fs'
+import { appendFile, mkdir, readFile, rename, unlink } from 'fs/promises'
 import { homedir } from 'os'
 import { basename, join } from 'path'
 import type { ActivityBucket, ActivityDay, ActivityReport } from '../shared/types'
@@ -10,7 +11,7 @@ import { coverageByDate, readCoverage, type DayCoverage, type DaySpan } from './
  * Aggregates the global activity heartbeat log written by
  * ~/.claude/hooks/log-activity.sh into per-ticket, per-day "engaged hours".
  *
- * Each log line is one heartbeat: {ts, event, session, cwd, branch}. We
+ * Each log line is one heartbeat: {ts, event, session, cwd, branch, …}. We
  * reconstruct wall-clock engagement by walking a session's heartbeats in time
  * order and turning the gap between consecutive beats into a slice of engaged
  * time — but a gap longer than IDLE_CAP_SEC counts only up to the cap, so
@@ -23,8 +24,12 @@ import { coverageByDate, readCoverage, type DayCoverage, type DaySpan } from './
  * blocks instead — see workdaySeconds.
  */
 
-const LOG_PATH = join(homedir(), '.claude', 'activity-hours.jsonl')
+const LOG_DIR = join(homedir(), '.claude', 'activity-hours')
+/** The single file older hooks appended to; migrated into LOG_DIR by month. */
+const LEGACY_LOG = join(homedir(), '.claude', 'activity-hours.jsonl')
 const IDLE_CAP_SEC = 5 * 60
+/** An acted-on ticket stays the agent's context until it is idle this long. */
+const REF_IDLE_SEC = 30 * 60
 /** Gaps up to this long inside the workday still count as working (a coffee, a
  *  call, a review in the browser); anything longer splits the day into blocks. */
 const BREAK_TOLERANCE_SEC = 30 * 60
@@ -34,13 +39,26 @@ const MIN_TAIL_SEC = 10 * 60
 // Same shape statusline-command.sh uses: optional "prefix/" then TICKET, then
 // optional "-description". Captures the ticket id (e.g. MTX-10302).
 
-interface RawEvent {
+export interface RawEvent {
   ts: number
   /** hook event name; absent on lines written before it was logged */
   event?: string
   session: string
   cwd: string
+  /** branch of `dir`, or of `cwd` when the beat named no folder */
   branch: string
+  /** subagent the beat came from; absent for the main agent */
+  agent?: string
+  tool?: string
+  /** repo (or folder) the tool worked in, when it named one */
+  dir?: string
+  /** ticket keys the tool call or prompt named */
+  refs?: string[]
+  /** how long such a reference holds: this turn, or while the agent keeps working */
+  kind?: 'turn' | 'act'
+  /** the session's tickets in the ai-commander tracker: still on, and left */
+  tracked?: string[]
+  left?: string[]
 }
 
 /** Beats that mark a session opening or closing — not someone working in it. */
@@ -107,6 +125,7 @@ function toBucket({ b, sec, unsettledSec, branches }: Acc): ActivityBucket {
     label: b.label,
     branches: [...branches].sort(),
     project: b.project,
+    work: b.work,
     hours: round2(sec / 3600),
     unsettledHours: round2(unsettledSec / 3600)
   }
@@ -128,8 +147,93 @@ interface Slice {
   end: number
 }
 
-/** Turn raw heartbeats into engaged-time slices, per session timeline. */
+const projectOf = (key: string): string => key.slice(0, key.lastIndexOf('-'))
+
+/** Tools that run in the session folder when they name none; the rest (web,
+ *  MCP, subagents) and the end of a turn belong to where the agent was working. */
+const FOLDER_TOOLS = new Set(['Bash', 'Grep', 'Glob'])
+
+interface Ref {
+  key: string
+  kind: 'turn' | 'act'
+  turn: number
+  seen: number
+}
+
+/**
+ * The bucket of each beat of one session, in time order. A ticket comes from,
+ * in turn: a ticket the beat itself names, the branch of the folder worked in
+ * (unless the tracker says the session left that ticket), the agent's (or the
+ * main agent's) last named ticket, the session's one tracked ticket.
+ */
+function attribute(evs: RawEvent[], projects: Set<string>): Bucketed[] {
+  let turn = 0
+  let tracked: string[] = []
+  let left: string[] = []
+  const refs = new Map<string, Ref>()
+  const places = new Map<string, { dir: string; branch: string; turn: number }>()
+  const live = (r: Ref | undefined, ts: number): Ref | null =>
+    r && (r.kind === 'turn' ? r.turn === turn : ts - r.seen <= REF_IDLE_SEC) ? r : null
+
+  return evs.map((ev) => {
+    const agent = ev.agent ?? ''
+    if (ev.event === 'UserPromptSubmit' && !agent) turn++
+    if (ev.tracked) {
+      tracked = ev.tracked
+      left = ev.left ?? []
+    }
+    const named = (ev.refs ?? []).filter((k) => projects.has(projectOf(k)))
+    const own = named.length === 1 ? named[0] : null
+    const kind = ev.kind === 'act' ? 'act' : 'turn'
+    const prev = refs.get(agent)
+    if (own) refs.set(agent, { key: own, kind, turn, seen: ev.ts })
+    else if (live(prev, ev.ts)) prev!.seen = ev.ts
+
+    let place = { dir: ev.cwd, branch: ev.branch }
+    if (ev.dir) {
+      place = { dir: ev.dir, branch: ev.branch }
+      places.set(agent, { ...place, turn })
+    } else if (ev.event === 'Stop' || (ev.tool && !FOLDER_TOOLS.has(ev.tool))) {
+      const last = places.get(agent)
+      if (last?.turn === turn) place = last
+    }
+
+    const fromBranch = branchTicket(place.branch)
+    const ticket =
+      own ??
+      (fromBranch && !left.includes(fromBranch) ? fromBranch : null) ??
+      live(refs.get(agent), ev.ts)?.key ??
+      (agent ? live(refs.get(''), ev.ts)?.key : null) ??
+      (tracked.length === 1 ? tracked[0] : null)
+    if (!ticket) return classify(place.dir, place.branch)
+    return {
+      key: ticket,
+      ticket,
+      label: ticket,
+      branch: fromBranch === ticket ? place.branch : '',
+      project: basename(place.dir || '') || 'unknown',
+      work: true
+    }
+  })
+}
+
+/** Ticket projects seen in branch names or the tracker; other KEY-1 shapes
+ *  (UTF-8, SHA-256) in prompts and tool output are not tickets. */
+function knownProjects(events: RawEvent[]): Set<string> {
+  const out = new Set<string>()
+  for (const ev of events) {
+    const t = branchTicket(ev.branch)
+    if (t) out.add(projectOf(t))
+    for (const k of ev.tracked ?? []) out.add(projectOf(k))
+  }
+  return out
+}
+
+/** Turn raw heartbeats into engaged-time slices, one timeline per session and
+ *  agent. A gap counts for the beat that ends it (the work that just finished),
+ *  except the gap before a prompt, which is reading what came before. */
 function toSlices(events: RawEvent[]): Slice[] {
+  const projects = knownProjects(events)
   const bySession = new Map<string, RawEvent[]>()
   for (const ev of events) {
     if (typeof ev.ts !== 'number') continue
@@ -140,25 +244,32 @@ function toSlices(events: RawEvent[]): Slice[] {
   const out: Slice[] = []
   for (const evs of bySession.values()) {
     evs.sort((a, z) => a.ts - z.ts)
-    for (let i = 1; i < evs.length; i++) {
-      const prev = classify(evs[i - 1].cwd, evs[i - 1].branch)
-      const cur = classify(evs[i].cwd, evs[i].branch)
-      // A context switch (branch/ticket change) breaks the timeline — don't
-      // bridge time across it.
-      if (prev.key !== cur.key) continue
-      // Time is credited to the stretch leading up to engagement. claude-term
-      // resumes every tab at launch and ends it at quit, so an untouched tab
-      // leaves Start/End pairs that would otherwise bill up to the cap each.
-      if (evs[i].event && LIFECYCLE.has(evs[i].event!)) continue
-      const delta = evs[i].ts - evs[i - 1].ts
-      if (delta <= 0) continue
-      const start = evs[i - 1].ts
-      out.push({
-        date: localDate(start),
-        b: prev,
-        start,
-        end: start + Math.min(delta, IDLE_CAP_SEC)
-      })
+    const buckets = attribute(evs, projects)
+    const timelines = new Map<string, { ev: RawEvent; b: Bucketed }[]>()
+    evs.forEach((ev, i) => {
+      const agent = ev.agent ?? ''
+      const line = timelines.get(agent)
+      if (line) line.push({ ev, b: buckets[i] })
+      else timelines.set(agent, [{ ev, b: buckets[i] }])
+    })
+    for (const line of timelines.values()) {
+      for (let i = 1; i < line.length; i++) {
+        const prev = line[i - 1]
+        const cur = line[i]
+        // Time is credited to the stretch leading up to engagement. claude-term
+        // resumes every tab at launch and ends it at quit, so an untouched tab
+        // leaves Start/End pairs that would otherwise bill up to the cap each.
+        if (cur.ev.event && LIFECYCLE.has(cur.ev.event)) continue
+        const delta = cur.ev.ts - prev.ev.ts
+        if (delta <= 0) continue
+        const start = prev.ev.ts
+        out.push({
+          date: localDate(start),
+          b: cur.ev.event === 'UserPromptSubmit' ? prev.b : cur.b,
+          start,
+          end: start + Math.min(delta, IDLE_CAP_SEC)
+        })
+      }
     }
   }
   return out
@@ -305,26 +416,44 @@ export function aggregateActivity(events: RawEvent[], opts: AggregateOptions): A
   return { rangeDays, totalHours, days, totals }
 }
 
-function readEvents(): RawEvent[] {
-  if (!existsSync(LOG_PATH)) return []
-  let text = ''
+/** Log files holding beats from `fromDate` (YYYY-MM-DD) on: the month files,
+ *  plus a legacy single file not migrated yet. */
+function logFiles(fromDate?: string): string[] {
+  const out = [LEGACY_LOG, `${LEGACY_LOG}.migrating`].filter((f) => existsSync(f))
+  let names: string[] = []
   try {
-    text = readFileSync(LOG_PATH, 'utf8')
+    names = readdirSync(LOG_DIR).filter((n) => /^\d{4}-\d{2}\.jsonl$/.test(n))
   } catch {
-    return []
+    /* no beats yet */
   }
+  const fromMonth = fromDate?.slice(0, 7) ?? ''
+  for (const n of names.sort()) if (n.slice(0, 7) >= fromMonth) out.push(join(LOG_DIR, n))
+  return out
+}
+
+const strings = (v: unknown): string[] | undefined =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined
+
+export function parseBeats(text: string): RawEvent[] {
   const out: RawEvent[] = []
   for (const line of text.split('\n')) {
     if (!line.trim()) continue
     try {
-      const ev = JSON.parse(line) as RawEvent
+      const ev = JSON.parse(line) as Partial<RawEvent>
       if (typeof ev.ts !== 'number') continue
       out.push({
         ts: ev.ts,
         event: ev.event || undefined,
         session: ev.session || '',
         cwd: ev.cwd || '',
-        branch: ev.branch || ''
+        branch: ev.branch || '',
+        agent: ev.agent || undefined,
+        tool: ev.tool || undefined,
+        dir: ev.dir || undefined,
+        refs: strings(ev.refs),
+        kind: ev.kind === 'act' || ev.kind === 'turn' ? ev.kind : undefined,
+        tracked: strings(ev.tracked),
+        left: strings(ev.left)
       })
     } catch {
       /* skip a malformed / partially-written line */
@@ -333,8 +462,42 @@ function readEvents(): RawEvent[] {
   return out
 }
 
+function readEvents(fromDate?: string): RawEvent[] {
+  const out: RawEvent[] = []
+  for (const file of logFiles(fromDate)) {
+    try {
+      out.push(...parseBeats(readFileSync(file, 'utf8')))
+    } catch {
+      /* unreadable file: skip */
+    }
+  }
+  return out
+}
+
+/** Move the legacy single log into month files, once. Lines a crash left
+ *  behind may be copied twice; equal beats add no time. */
+export async function migrateLegacyLog(): Promise<void> {
+  const moving = `${LEGACY_LOG}.migrating`
+  if (existsSync(LEGACY_LOG) && !existsSync(moving)) await rename(LEGACY_LOG, moving)
+  if (!existsSync(moving)) return
+  const byMonth = new Map<string, string[]>()
+  for (const line of (await readFile(moving, 'utf8')).split('\n')) {
+    const ts = /"ts":(\d+)/.exec(line)?.[1]
+    if (!ts) continue
+    const month = localDate(Number(ts)).slice(0, 7)
+    const arr = byMonth.get(month)
+    if (arr) arr.push(line)
+    else byMonth.set(month, [line])
+  }
+  await mkdir(LOG_DIR, { recursive: true })
+  for (const [month, lines] of byMonth) {
+    await appendFile(join(LOG_DIR, `${month}.jsonl`), lines.join('\n') + '\n')
+  }
+  await unlink(moving)
+}
+
 export function buildActivityReport(rangeDays: number): ActivityReport {
-  return aggregateActivity(readEvents(), {
+  return aggregateActivity(readEvents(cutoffDate(rangeDays, Date.now())), {
     rangeDays,
     coverage: coverageByDate(readCoverage())
   })
@@ -343,7 +506,7 @@ export function buildActivityReport(rangeDays: number): ActivityReport {
 /** First→last work activity of each day, for recording settled windows. */
 export function workSpansForDates(dates: string[]): Record<string, DaySpan> {
   const wanted = new Set(dates)
-  const all = workSpans(readEvents())
+  const all = workSpans(readEvents([...dates].sort()[0]))
   const out: Record<string, DaySpan> = {}
   for (const [date, span] of Object.entries(all)) if (wanted.has(date)) out[date] = span
   return out

@@ -266,7 +266,10 @@ name.
 ### Activity hours → Jira
 
 The 🕐 view (tab bar, top right) shows engaged time per day and per MTX ticket, logged by a hook
-while you work. Connect a Jira API token once and book the suggested worklogs from the panel.
+while you work. Time goes to the ticket the work was for: the branch of the repo a tool touched, a
+ticket a Jira, PR or git call named (a lookup only for that turn), or the session's ticket in the
+ai-commander tracker. Subagents count on their own. Connect a Jira API token once and book the
+suggested worklogs from the panel.
 
 ### Settings and notifications
 

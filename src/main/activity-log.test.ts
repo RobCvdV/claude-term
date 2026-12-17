@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { aggregateActivity, mergeBlocks, workSpans } from './activity-log'
+import {
+  aggregateActivity,
+  mergeBlocks,
+  parseBeats,
+  workSpans,
+  type RawEvent
+} from './activity-log'
 
-interface Beat {
-  ts: number
-  event?: string
-  session: string
-  cwd: string
-  branch: string
-}
+type Beat = RawEvent
 
 const WORK = '/Users/rob/Dev/MendriX_Dev/mendrix-mobile-next'
 const HOBBY = '/Users/rob/Dev/synthor'
@@ -180,5 +180,121 @@ describe('workSpans', () => {
       ...beats('d', HOBBY, 'feat/synth', [22, 0], 30)
     ])
     expect(spans['2026-08-12']).toEqual({ firstTs: at(9), lastTs: at(17, 30) })
+  })
+})
+
+describe('aggregateActivity — which ticket the work was for', () => {
+  const MASTER = { session: 's', cwd: WORK, branch: 'master' }
+  const OTHER = '/Users/rob/Dev/MendriX_Dev/mendrix-tms'
+  /** Tool beats every 2 min from h:min for `minutes`, with the same fields. */
+  const work = (h: number, min: number, minutes: number, extra: Partial<Beat> = {}): Beat[] =>
+    beats('s', WORK, 'master', [h, min], minutes).map((b) => ({
+      ...b,
+      event: 'PostToolUse',
+      tool: 'Bash',
+      ...extra
+    }))
+  const prompt = (h: number, min: number, extra: Partial<Beat> = {}): Beat => ({
+    ...MASTER,
+    ts: at(h, min),
+    event: 'UserPromptSubmit',
+    ...extra
+  })
+  /** hours per bucket key on the day */
+  const hours = (events: Beat[]): Record<string, number> =>
+    Object.fromEntries(report(events).days[0].buckets.map((b) => [b.key, b.hours]))
+  // makes MTX a known ticket project, as any ticket branch in the log does
+  const known = beats('k', WORK, 'bugfix/MTX-1-x', [6, 0], 2)
+
+  it('bills a ticket acted on from master until the agent goes idle', () => {
+    const h = hours([
+      ...known,
+      prompt(9, 0),
+      { ...MASTER, ts: at(9, 1), event: 'PostToolUse', refs: ['MTX-5'], kind: 'act' },
+      ...work(9, 2, 30),
+      prompt(9, 40),
+      ...work(9, 41, 10),
+      // an hour away, then more work on master: the reference is gone
+      prompt(11, 0),
+      ...work(11, 1, 10)
+    ])
+    // 09:00→09:51 plus the 5-min tail before the 11:00 prompt
+    expect(h['MTX-5']).toBe(0.88)
+    expect(h['mendrix-mobile-next:master']).toBe(0.18)
+  })
+
+  it('keeps a ticket that was only looked up for that turn', () => {
+    const h = hours([
+      ...known,
+      prompt(9, 0, { refs: ['MTX-6'], kind: 'turn' }),
+      ...work(9, 1, 20),
+      prompt(9, 30),
+      ...work(9, 31, 20)
+    ])
+    expect(h['MTX-6']).toBe(0.43) // 09:00→09:21 plus the tail before the next prompt
+    expect(h['mendrix-mobile-next:master']).toBe(0.35)
+  })
+
+  it('takes the branch of the folder a tool worked in, not the session folder', () => {
+    const h = hours([
+      prompt(9, 0),
+      ...work(9, 1, 20, { dir: OTHER, branch: 'feature/MTX-7-y', tool: 'Edit' }),
+      // web and MCP calls stay with where the agent was working
+      ...work(9, 23, 10, { tool: 'WebFetch' }),
+      { ...MASTER, ts: at(9, 36), event: 'Stop' }
+    ])
+    expect(h['MTX-7']).toBe(0.6)
+    expect(h['mendrix-mobile-next:master']).toBeUndefined()
+  })
+
+  it('bills a subagent on its own timeline, under the main agent’s ticket by default', () => {
+    const h = hours([
+      ...known,
+      prompt(9, 0, { refs: ['MTX-8'], kind: 'turn' }),
+      ...work(9, 1, 20, { agent: 'a1' }),
+      // a subagent that names its own ticket does not move the main agent
+      ...work(9, 1, 20, { agent: 'a2', refs: ['MTX-9'], kind: 'act' }),
+      ...work(9, 1, 20)
+    ])
+    expect(h['MTX-8']).toBeCloseTo(0.67, 1)
+    expect(h['MTX-9']).toBeCloseTo(0.33, 1)
+  })
+
+  it('falls back to the tracked ticket, and leaves a branch the session moved off', () => {
+    const h = hours([
+      { ...prompt(9, 0), branch: 'bugfix/MTX-1-x', tracked: ['MTX-12'], left: ['MTX-1'] },
+      ...work(9, 1, 20, { branch: 'bugfix/MTX-1-x' }),
+      ...work(9, 23, 10)
+    ])
+    expect(h['MTX-12']).toBeCloseTo(0.55, 1)
+    expect(h['MTX-1']).toBeUndefined()
+  })
+
+  it('ignores KEY-1 shapes that are not ticket projects', () => {
+    const h = hours([...known, prompt(9, 0, { refs: ['UTF-8'], kind: 'turn' }), ...work(9, 1, 10)])
+    expect(h['UTF-8']).toBeUndefined()
+  })
+
+  it('keeps the time across a switch of ticket', () => {
+    const h = hours([
+      ...work(9, 0, 10, { branch: 'bugfix/MTX-1-x' }),
+      ...work(9, 12, 10, { branch: 'bugfix/MTX-2-x' })
+    ])
+    expect((h['MTX-1'] ?? 0) + (h['MTX-2'] ?? 0)).toBeCloseTo(0.37, 1)
+  })
+})
+
+describe('parseBeats', () => {
+  it('reads old and new lines and skips broken ones', () => {
+    const beats = parseBeats(
+      [
+        '{"ts":1,"session":"s","cwd":"/a","branch":"main"}',
+        '{"ts":2,"event":"PostToolUse","session":"s","cwd":"/a","agent":"x","dir":"/b","branch":"f","refs":["MTX-1",3],"kind":"act"}',
+        '{"ts":3,"sess',
+        ''
+      ].join('\n')
+    )
+    expect(beats).toHaveLength(2)
+    expect(beats[1]).toMatchObject({ agent: 'x', dir: '/b', refs: ['MTX-1'], kind: 'act' })
   })
 })
