@@ -1001,6 +1001,8 @@ export interface ActivityBucket {
   branches: string[]
   /** repo folder name the work happened in */
   project: string
+  /** part of the workday (a ticket or a work checkout), not a personal project */
+  work: boolean
   /** wall-clock engaged hours (idle gaps capped out), 2-decimal float */
   hours: number
   /** the part of `hours` that happened after the day's settled window — what is

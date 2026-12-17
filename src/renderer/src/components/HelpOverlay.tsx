@@ -428,13 +428,16 @@ function Guide(): React.JSX.Element {
       <section>
         <h3>Activity hours → Jira</h3>
         <p>
-          A global hook logs engaged time per ticket while you work (idle gaps capped). The 🕐 view
-          aggregates it per day and per MTX ticket; connect a Jira API token once and book the
-          suggested worklogs straight from the panel — already-booked entries show a ✓. The
-          suggested day total is the workday itself: only work checkouts count, short breaks are
-          included, and parallel sessions count once. Booking a day <b>settles</b> it up to its last
-          activity, whatever you booked it as, so 12h of tracked time booked as 8h leaves nothing to
-          book — only work done after that window comes back as unbooked.
+          A global hook logs engaged time per ticket while you work (idle gaps capped). Time goes to
+          the ticket the work was for: the branch of the repo a tool touched, a ticket a Jira, PR or
+          git call named (a lookup only for that turn), or the session&apos;s ticket in the
+          ai-commander tracker; subagents count on their own. The 🕐 view aggregates it per day and
+          per MTX ticket; connect a Jira API token once and book the suggested worklogs straight
+          from the panel — already-booked entries show a ✓. The suggested day total is the workday
+          itself: only work checkouts count, short breaks are included, and parallel sessions count
+          once. Booking a day <b>settles</b> it up to its last activity, whatever you booked it as,
+          so 12h of tracked time booked as 8h leaves nothing to book — only work done after that
+          window comes back as unbooked.
         </p>
       </section>
       <section>

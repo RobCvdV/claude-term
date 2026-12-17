@@ -81,12 +81,15 @@ const CIRCLE_PENDING = new Set(['running', 'queued', 'not_running', 'blocked', '
 export const circleJobDone = (s: string | undefined): boolean => !!s && !CIRCLE_PENDING.has(s)
 export const actionsJobDone = (s: string | undefined): boolean => s === 'completed'
 
-/** Bitbucket commit statuses (Jenkins, CircleCI, Pipelines all report here):
+/** Bitbucket commit statuses (Jenkins, CircleCI, Pipelines all report here), newest first:
  *  any failure wins, then anything still running, then an aborted build, then all passed. */
 export function bitbucketStatusesCi(body: unknown): BoardCi | null {
-  const rows = (
+  const all = (
     (body as { values?: { state?: string; name?: string; url?: string }[] }).values ?? []
   ).filter((r) => r.state && r.url)
+  // Device Farm posts a row per device plus a final verdict, all linking the same run: newest wins
+  const seen = new Set<string>()
+  const rows = all.filter((r) => !seen.has(r.url!) && !!seen.add(r.url!))
   if (!rows.length) return null
   const pick = (state: string): (typeof rows)[number] | undefined =>
     rows.find((r) => r.state === state)
