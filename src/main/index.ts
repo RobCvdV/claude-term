@@ -5,6 +5,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { createServices, registerIpc, type IpcHandles } from './ipc'
 import { ensureActivityHook } from './activity-hook-install'
+import { migrateLegacyLog } from './activity-log'
 import { loginShellEnv } from './shell-env'
 import { findOwnBackgroundAgents, stopBackgroundAgent, type LiveAgent } from './agents'
 import { setupUpdater, installUpdate, checkForUpdatesInteractive, pendingUpdate } from './updater'
@@ -382,7 +383,9 @@ app.whenReady().then(async () => {
 
   // First-run: offer to install the global activity-logging hook (feeds the
   // 🕐 Activity hours view). Idempotent + merge-only; never blocks startup.
-  void ensureActivityHook(frontWindow)
+  void ensureActivityHook(frontWindow).then(() => {
+    if (app.isPackaged) migrateLegacyLog().catch(() => {})
+  })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) windows.createFresh()
