@@ -141,6 +141,21 @@ function setup(statuses: TabStatus[] = [tabStatus()]): {
     addRule,
     focusTab,
     tabTitle: (tabId) => (tabId === 't1' ? 'feat/claudia' : null),
+    findSessions: (query) =>
+      query === 'login'
+        ? [
+            {
+              sessionId: 's9',
+              name: 'Login token storage',
+              aliases: [],
+              ticket: null,
+              branch: null,
+              folders: ['/src/app'],
+              lastActive: 1,
+              tabId: null
+            }
+          ]
+        : [],
     awake: {
       state: () => awake,
       set: (until) => (awake = { ...awake, until, scheduled: false }),
@@ -425,9 +440,28 @@ describe('CompanionHub', () => {
     expect(frames).toContainEqual({
       type: 'error',
       code: 'not-started',
-      message: 'give a folder or a board item, not both'
+      message: 'give one of a folder, a board item or a session'
     })
     expect(open).toHaveBeenCalledTimes(2)
+  })
+
+  it('finds sessions for a device, and opens one by its id', async () => {
+    const { hub, server } = setup()
+    const open = vi.fn(async () => ({ ok: true as const, folder: '/src/app' }))
+    hub.assistant = { board: async () => [], projects: async () => [], open }
+    server.onFrame('d1', { type: 'findSessions', requestId: 'q1', query: 'login' } as never)
+    server.onFrame('d1', { type: 'findSessions', query: 'nothing' } as never)
+    server.onFrame('d1', { type: 'openSession', sessionId: 's9' } as never)
+    await new Promise((r) => setTimeout(r, 0))
+    const frames = server.sent.map((s) => s.frame)
+    expect(frames[0]).toMatchObject({
+      type: 'foundSessions',
+      requestId: 'q1',
+      sessions: [{ sessionId: 's9', name: 'Login token storage', tabId: null }]
+    })
+    expect(frames[1]).toMatchObject({ type: 'foundSessions', sessions: [] })
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's9' }))
+    expect(frames).toContainEqual({ type: 'sessionOpened', folder: '/src/app' })
   })
 
   it('lists a prompt against the session that is blocked on it', () => {

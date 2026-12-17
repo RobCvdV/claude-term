@@ -265,7 +265,36 @@ app.whenReady().then(async () => {
     windows,
     ptys: services.ptys,
     status: services.status,
-    refresh: () => board.refresh()
+    refresh: () => board.refresh(),
+    heldBy: (folder: string) => heldBy(folder)
+  }
+  // an assistant can't answer the clash dialog: it hears why instead
+  const heldBy = (folder: string): string | null => {
+    const holder = services.guard.holderFor([folder])
+    return holder ? `"${holder.name}" already works in ${holder.folder}` : null
+  }
+  /** A session found by search: its tab when it is open, else resumed in a new one. */
+  const openSession = async (
+    sessionId: string,
+    prompt?: string
+  ): Promise<{ ok: true; folder: string | null } | { ok: false; error: string }> => {
+    const live = services.status
+      .allSnapshots()
+      .find((s) => s.claudeActive && s.sessionId === sessionId)
+    if (live) {
+      windows.activate(live.tabId)
+      if (prompt) services.queue.submit(live.tabId, prompt)
+      return { ok: true, folder: live.cwd }
+    }
+    const folder = services.sessionIndex.get(sessionId)?.folders[0]
+    if (!folder) return { ok: false, error: 'no such session' }
+    const busy = heldBy(folder)
+    if (busy) return { ok: false, error: busy }
+    const win = windows.focusedOrPrimary()
+    if (!win) return { ok: false, error: 'no terminal window' }
+    bringForward(win)
+    win.webContents.send('folder:openTab', folder, prompt ? { prompt } : undefined, sessionId)
+    return { ok: true, folder }
   }
   services.hub.assistant = {
     board: async () =>
@@ -278,8 +307,9 @@ app.whenReady().then(async () => {
         repo: `${r.ref.owner}/${r.ref.repo}`,
         worktree: isWorktree(r.root)
       })),
-    open: async ({ folder, itemId, prompt }) => {
+    open: async ({ folder, itemId, sessionId, prompt }) => {
       const win = windows.focusedOrPrimary()
+      if (sessionId) return openSession(sessionId, prompt)
       if (itemId) {
         const item = boardItem(itemId)
         if (!item) return { ok: false, error: 'that card is no longer on the board' }
@@ -300,6 +330,8 @@ app.whenReady().then(async () => {
         ...services.status.allSnapshots().map((s) => s.cwd)
       ])
       if (!folder || !known.has(folder)) return { ok: false, error: 'not a known project folder' }
+      const busy = heldBy(folder)
+      if (busy) return { ok: false, error: busy }
       if (!win) return { ok: false, error: 'no terminal window' }
       bringForward(win)
       win.webContents.send('folder:openTab', folder, { prompt })
@@ -406,7 +438,10 @@ async function prepareUpdateQuit(): Promise<void> {
 
 let quitConfirmed = false
 // a quit can still be cancelled at before-quit; by will-quit it is final
-app.on('will-quit', () => stopCompletionWorkers())
+app.on('will-quit', () => {
+  stopCompletionWorkers()
+  services.sessionIndex.flush()
+})
 
 app.on('before-quit', (e) => {
   if (quitConfirmed || updateQuit) return

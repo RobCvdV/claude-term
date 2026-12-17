@@ -5,7 +5,6 @@ import { buildHooks } from './hook-config'
 import { resolveClaudePath } from './shell-env'
 
 let forwarderPath: string | null = null
-let sessionNamerPath: string | null = null
 let bridgeModPath: string | null = null
 
 /**
@@ -21,24 +20,6 @@ export function installForwarder(): string {
   copyFileSync(source, dest)
   chmodSync(dest, 0o755)
   forwarderPath = dest
-  return dest
-}
-
-/**
- * Install the session-namer helper (see resources/session-name.sh) the same way
- * as the forwarder. The `claude` launcher calls it to derive a `--name` from the
- * tab's git branch, so sessions started here show up in the Claude app under the
- * branch name (e.g. bug/MTX-12345-broken-stuff) instead of an auto summary.
- */
-export function installSessionNamer(): string {
-  if (sessionNamerPath) return sessionNamerPath
-  const source = join(__dirname, '../../resources/session-name.sh')
-  const dir = app.getPath('userData')
-  mkdirSync(dir, { recursive: true })
-  const dest = join(dir, 'session-name.sh')
-  copyFileSync(source, dest)
-  chmodSync(dest, 0o755)
-  sessionNamerPath = dest
   return dest
 }
 
@@ -72,7 +53,6 @@ export function installBridgeMod(): string {
  */
 export async function setupClaudeLauncher(shell: string): Promise<Record<string, string>> {
   const realClaude = await resolveClaudePath()
-  const namer = installSessionNamer()
   const mod = installBridgeMod()
   const dir = app.getPath('userData')
 
@@ -103,15 +83,9 @@ export async function setupClaudeLauncher(shell: string): Promise<Record<string,
         `__claude_term_precmd() { printf '\\e]1337;ClaudeTermCmd=\\a' }\n` +
         `add-zsh-hook preexec __claude_term_preexec\n` +
         `add-zsh-hook precmd __claude_term_precmd\n` +
-        `# claude-term: wrap claude so sessions started here light up the UI and\n` +
-        `# carry the tab's branch name (via the session-namer) into the Claude app.\n` +
+        `# claude-term: wrap claude so sessions started here light up the UI.\n` +
         `claude() {\n` +
-        `  local __ctn; __ctn="$('${namer}' "$@")"\n` +
-        `  if [[ -n "$__ctn" ]]; then\n` +
-        `    "${realClaude}" --settings "$CLAUDE_TERM_SETTINGS" --plugin-dir '${mod}' --name "$__ctn" "$@"\n` +
-        `  else\n` +
-        `    "${realClaude}" --settings "$CLAUDE_TERM_SETTINGS" --plugin-dir '${mod}' "$@"\n` +
-        `  fi\n` +
+        `  "${realClaude}" --settings "$CLAUDE_TERM_SETTINGS" --plugin-dir '${mod}' "$@"\n` +
         `}\n` +
         `# claude-term: auto-restore a persisted session on launch, or start one with\n` +
         `# a first prompt. Only one of these vars is set, so normal shells never fire.\n` +
@@ -123,16 +97,18 @@ export async function setupClaudeLauncher(shell: string): Promise<Record<string,
         `  print -r -- "claude-term setup: $__cts"; eval "$__cts"; unset __cts\n` +
         `fi\n` +
         `if [[ -n "$CLAUDE_TERM_ATTACH" ]]; then\n` +
-        `  __cta="$CLAUDE_TERM_ATTACH"; unset CLAUDE_TERM_ATTACH CLAUDE_TERM_RESUME CLAUDE_TERM_PROMPT\n` +
+        `  __cta="$CLAUDE_TERM_ATTACH"; unset CLAUDE_TERM_ATTACH CLAUDE_TERM_RESUME CLAUDE_TERM_PROMPT CLAUDE_TERM_START\n` +
         `  "${realClaude}" attach "$__cta"; unset __cta\n` +
         `elif [[ -n "$CLAUDE_TERM_RESUME" ]]; then\n` +
         `  __ctr="$CLAUDE_TERM_RESUME"; __ctp="$CLAUDE_TERM_PROMPT"\n` +
-        `  unset CLAUDE_TERM_RESUME CLAUDE_TERM_PROMPT\n` +
+        `  unset CLAUDE_TERM_RESUME CLAUDE_TERM_PROMPT CLAUDE_TERM_START\n` +
         `  if [[ -n "$__ctp" ]]; then claude --resume "$__ctr" "$__ctp"; else claude --resume "$__ctr"; fi\n` +
         `  unset __ctr __ctp\n` +
         `elif [[ -n "$CLAUDE_TERM_PROMPT" ]]; then\n` +
-        `  __ctp="$CLAUDE_TERM_PROMPT"; unset CLAUDE_TERM_PROMPT\n` +
+        `  __ctp="$CLAUDE_TERM_PROMPT"; unset CLAUDE_TERM_PROMPT CLAUDE_TERM_START\n` +
         `  claude "$__ctp"; unset __ctp\n` +
+        `elif [[ -n "$CLAUDE_TERM_START" ]]; then\n` +
+        `  unset CLAUDE_TERM_START; claude\n` +
         `fi\n`
     )
     return { ZDOTDIR: zdotdir }
@@ -145,12 +121,7 @@ export async function setupClaudeLauncher(shell: string): Promise<Record<string,
   writeFileSync(
     shim,
     `#!/bin/bash\n` +
-      `__ctn="$('${namer}' "$@")"\n` +
-      `if [ -n "$__ctn" ]; then\n` +
-      `  exec "${realClaude}" --settings "$CLAUDE_TERM_SETTINGS" --plugin-dir '${mod}' --name "$__ctn" "$@"\n` +
-      `else\n` +
-      `  exec "${realClaude}" --settings "$CLAUDE_TERM_SETTINGS" --plugin-dir '${mod}' "$@"\n` +
-      `fi\n`
+      `exec "${realClaude}" --settings "$CLAUDE_TERM_SETTINGS" --plugin-dir '${mod}' "$@"\n`
   )
   chmodSync(shim, 0o755)
   return { CLAUDE_TERM_BIN: binDir }

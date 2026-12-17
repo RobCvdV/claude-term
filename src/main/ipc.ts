@@ -143,6 +143,13 @@ import { BranchHistory } from './branch-history'
 import { reflogBranches } from './branch-backfill'
 import { parseRemote, type RepoRef } from '../shared/repo-links'
 import { summonClaudia } from './claudia'
+import { blankRecord, SessionIndex } from './session-index'
+import { SessionNaming } from './session-naming'
+import { FolderGuard, mergeReplies } from './folder-clash'
+import { addSessionWorktree, askClash } from './folder-clash-actions'
+import { transcriptPathFor } from './session-home'
+import { searchSessions } from '../shared/session-search'
+import type { SessionMatch } from 'claude-term-protocol'
 import { updateNow } from './updater'
 import type {
   JiraTodoGroup,
@@ -188,6 +195,13 @@ export interface AppServices {
   devices: DeviceRegistry
   pairing: Pairing
   hub: CompanionHub
+  /** one name per session, held by Claude Code */
+  naming: SessionNaming
+  /** one writing session per folder */
+  guard: FolderGuard
+  sessionIndex: SessionIndex
+  /** sessions, open or ended, best match first */
+  findSessions: (query: string) => SessionMatch[]
   /** when each session last stopped working */
   sessionClock: SessionClock
   screens: ScreenRequests
@@ -207,6 +221,74 @@ export function createServices(windows: TerminalWindows): AppServices {
   // rate limits are account-global: every tab's payload feeds one shared store
   const rate = new RateStore(() => join(app.getPath('userData'), 'rate-samples.jsonl'))
   const branches = new BranchHistory(() => join(app.getPath('userData'), 'branch-history.json'))
+  const sessionIndex = new SessionIndex(() => join(app.getPath('userData'), 'session-index.json'))
+  const naming = new SessionNaming({
+    index: sessionIndex,
+    changed: (tabId) => status.setSessionName(tabId, naming.display(tabId))
+  })
+  // settings files are read on every status update otherwise
+  const settingsCache = new Map<string, { at: number; dirs: string[] }>()
+  const settingsDirs = (cwd: string): string[] => {
+    const hit = settingsCache.get(cwd)
+    if (hit && Date.now() - hit.at < 10_000) return hit.dirs
+    const dirs = settingsAddedDirs(cwd)
+    settingsCache.set(cwd, { at: Date.now(), dirs })
+    return dirs
+  }
+  const guard: FolderGuard = new FolderGuard({
+    snapshots: () => status.allSnapshots(),
+    snapshot: (tabId) => status.snapshot(tabId),
+    isReadOnly: (sessionId) => !!sessionIndex.get(sessionId)?.readOnly,
+    setReadOnly: (sessionId, on) =>
+      sessionIndex.put({
+        ...(sessionIndex.get(sessionId) ?? blankRecord(sessionId, Date.now())),
+        readOnly: on
+      }),
+    name: (tabId) => naming.display(tabId) ?? windows.titleOf(tabId) ?? 'another session',
+    fromSettings: settingsDirs,
+    isCheckout: (dir) => existsSync(join(dir, '.git')),
+    home: homedir(),
+    ask: (tabId, holder, kind) =>
+      askClash(
+        (tabId && windows.windowOfTab(tabId)) || windows.focusedOrPrimary(),
+        holder,
+        kind,
+        !!tabId
+      ),
+    goto: (tabId) => windows.activate(tabId),
+    endSession: (tabId) => {
+      status.markRestarted(tabId)
+      void ptys.restart(tabId)
+    },
+    moveToWorktree: async (tabId, folder, sessionId) => {
+      const name = naming.display(tabId) ?? `session-${sessionId.slice(0, 8)}`
+      const wt = await addSessionWorktree(folder, name)
+      if ('error' in wt) {
+        const win = windows.windowOfTab(tabId)
+        const box = { type: 'error' as const, message: 'No worktree made', detail: wt.error }
+        void (win ? dialog.showMessageBox(win, box) : dialog.showMessageBox(box))
+        return null
+      }
+      const projects = join(await claudeConfigDirIn(wt.path), 'projects')
+      const resume = transcriptPathFor(sessionId, projects) ? sessionId : undefined
+      status.markRestarted(tabId)
+      ptys.setCwd(tabId, wt.path)
+      await ptys.restart(tabId, { resume, claude: true, setup: wt.setup })
+      return wt.note
+    },
+    changed: (tabId) => status.setFolderState(tabId, guard.readOnly(tabId), guard.clash(tabId))
+  })
+  status.hookReply = (tabId, evt) =>
+    mergeReplies(guard.hookReply(tabId, evt), () => naming.hookReply(status.snapshot(tabId), evt))
+  const findSessions = (query: string): SessionMatch[] => {
+    const live = new Map(
+      status
+        .allSnapshots()
+        .filter((s) => s.claudeActive && s.sessionId)
+        .map((s) => [s.sessionId!, s.tabId] as const)
+    )
+    return searchSessions(sessionIndex.all(), query, (id) => live.get(id) ?? null)
+  }
   // a checkpoint pins a commit with a ref, so eviction has to release it
   const checkpoints = new CheckpointStore((cp) => void dropCheckpoint(cp))
   // Prompts held open for a companion device. Until one is connected canPark
@@ -313,7 +395,11 @@ export function createServices(windows: TerminalWindows): AppServices {
         .map((d) => ({ deviceId: d.deviceId, token: d.pushToken as string })),
     pairedCount: () => devices.list().length,
     screen: (tabId) => screens.request(tabId),
-    tabTitle: (tabId) => windows.titleOf(tabId),
+    tabTitle: (tabId) => naming.display(tabId) ?? windows.titleOf(tabId),
+    aliasesOf: (tabId) => naming.recordOf(tabId)?.aliases ?? [],
+    readOnlyOf: (tabId) => guard.readOnly(tabId),
+    rename: (tabId, name) => naming.rename(tabId, name),
+    findSessions,
     focusTab: (tabId) => windows.activate(tabId),
     awake: {
       state: () => awakeState(appSettings()),
@@ -385,7 +471,10 @@ export function createServices(windows: TerminalWindows): AppServices {
   setInterval(checkBackgroundShells, 10_000).unref()
 
   status.parkHook = (tabId, evt, res) => parked.tryPark(tabId, evt, res)
-  status.onHook = (tabId, evt) => parked.noteHook(tabId, evt)
+  status.onHook = (tabId, evt) => {
+    parked.noteHook(tabId, evt)
+    guard.onHook(tabId, evt)
+  }
   const ignoredKeyEvents = new Map<string, string>()
   status.onModEvent = (tabId, event) => {
     // progress events would bury the keyboard trail this log is for
@@ -473,6 +562,8 @@ export function createServices(windows: TerminalWindows): AppServices {
 
   const sessionClock = new SessionClock()
   status.onUpdate = (tabStatus) => {
+    naming.observe(tabStatus)
+    guard.observe(tabStatus)
     sessionClock.observe(tabStatus)
     // A statusline arrived → the tab has a real session rendering, so a
     // background-agent refusal can no longer be ahead of us (see
@@ -502,8 +593,6 @@ export function createServices(windows: TerminalWindows): AppServices {
   // The tab re-homed onto its session's launch folder — a shell respawned after
   // an exit/restart has to start there, not back in the folder the tab opened in.
   status.onHomeChanged = (tabId, cwd) => ptys.setCwd(tabId, cwd)
-  // A branch switch renames the live session (name has no spaces → no quoting).
-  status.onRenameSession = (tabId, name) => ptys.injectPrompt(tabId, `/rename ${name}`)
   // First sighting of a repo this run: pull its reflog into the history, so
   // branches from before the app (or this feature) existed are recallable too.
   const backfilled = new Set<string>()
@@ -541,6 +630,10 @@ export function createServices(windows: TerminalWindows): AppServices {
     devices,
     pairing,
     hub,
+    naming,
+    guard,
+    sessionIndex,
+    findSessions,
     screens,
     releaseSleepBlocker
   }
@@ -581,8 +674,9 @@ export function registerIpc(
       resume?: string,
       addedDirs?: string[],
       removedDirs?: string[],
-      launch?: TabLaunch
-    ): Promise<TabInfo> => {
+      launch?: TabLaunch,
+      opts?: { restore?: boolean }
+    ): Promise<TabInfo | null> => {
       // a persisted cwd may no longer exist — fall back to home rather than fail
       let dir = cwd && existsSync(cwd) ? cwd : homedir()
       // The folder is only where the tab's shell starts: whichever folder the
@@ -618,6 +712,46 @@ export function registerIpc(
           }
         }
       }
+      // a session about to start where another one writes: ask first, so no first prompt is lost
+      const starts = !!launch?.prompt || !!launch?.claude || (!!target && target.mode !== 'shell')
+      let readOnly = false
+      let note: string | undefined
+      const holder = !opts?.restore && starts ? services.guard.holderFor([dir]) : null
+      if (holder) {
+        const choice = await askClash(
+          BrowserWindow.fromWebContents(e.sender),
+          holder,
+          'start',
+          false
+        )
+        if (choice === 'worktree') {
+          const name = (resume && services.sessionIndex.get(resume)?.name) || ''
+          const wt = await addSessionWorktree(dir, name || `session-${tabId.slice(0, 8)}`)
+          if ('error' in wt) {
+            void dialog.showMessageBox({
+              type: 'error',
+              message: 'No worktree made',
+              detail: wt.error
+            })
+            windows.release(tabId)
+            return null
+          }
+          dir = wt.path
+          note = wt.note
+          if (wt.setup && !launch?.setup) launch = { ...launch, setup: wt.setup }
+        } else if (choice === 'readOnly') {
+          readOnly = true
+        } else {
+          if (choice === 'goto') windows.activate(holder.tabId)
+          windows.release(tabId)
+          return null
+        }
+      }
+      services.guard.opened(tabId, {
+        restored: !!opts?.restore && !!target && target.mode !== 'shell',
+        readOnly,
+        note
+      })
       // added dirs: the persisted tab record plus the project's own settings
       // (additionalDirectories) — the latter never show up in /add-dir prompts
       // or statusline added_dirs, so this is their only way into the UI
@@ -693,10 +827,19 @@ export function registerIpc(
     releaseParked: (tabId) => parked.releaseTab(tabId),
     forgetQueued: (tabId) => queue.forget(tabId),
     forgetNotices: (tabId) => notifier.forget(tabId),
-    unregister: (tabId) => status.removeTab(tabId),
+    unregister: (tabId) => {
+      status.removeTab(tabId)
+      services.naming.removeTab(tabId)
+      services.guard.closed(tabId)
+    },
     forgetCheckpoints: (tabId) => checkpoints.forget(tabId)
   }
 
+  ipcMain.handle('session:rename', (_e, tabId: TabId, name: string) =>
+    services.naming.rename(tabId, String(name))
+  )
+  ipcMain.on('clash:offer', (_e, tabId: TabId) => void services.guard.offer(tabId))
+  ipcMain.handle('sessions:find', (_e, query: string) => services.findSessions(String(query ?? '')))
   ipcMain.handle('tab:close', async (_e, tabId: TabId) => {
     await disposeTab(tabId, tabResources)
     windows.release(tabId)
@@ -1536,6 +1679,11 @@ export function registerIpc(
   const modRequest = status.onModRequest
   status.onModRequest = async (tabId, action, body) => {
     if (action === 'commands') return { commands: MOD_COMMANDS }
+    if (action === 'name') {
+      return {
+        text: services.naming.fromSession(tabId, text(body.session_id) || null, text(body.name))
+      }
+    }
     if (action === 'command')
       return runModCommand(modCommands, tabId, text(body.name), text(body.args))
     if (action === 'complete') {

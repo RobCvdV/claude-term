@@ -124,6 +124,7 @@ export class PtyManager {
     // the prompt travels in the env, so no shell quoting is involved
     if (prompt) spawnEnv.CLAUDE_TERM_PROMPT = prompt
     if (setup) spawnEnv.CLAUDE_TERM_SETUP = setup
+    if (launch?.claude && !prompt) spawnEnv.CLAUDE_TERM_START = '1'
 
     const proc = pty.spawn(shell, ['-il'], {
       name: 'xterm-256color',
@@ -157,7 +158,7 @@ export class PtyManager {
         ? `"${realClaude}" attach ${attach}`
         : resume
           ? `claude --resume ${resume}${arg}`
-          : prompt
+          : prompt || launch?.claude
             ? `claude${arg}`
             : ''
       const cmd = [setup && !attach ? 'eval "$CLAUDE_TERM_SETUP"' : '', run]

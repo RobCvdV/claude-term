@@ -1,3 +1,4 @@
+import { ticketOf } from '../../shared/session-ticket'
 import { basename } from 'path'
 import type {
   AskKind,
@@ -8,7 +9,8 @@ import type {
   BoardItem,
   ClientFrame,
   CompanionSession,
-  ProjectInfo
+  ProjectInfo,
+  SessionMatch
 } from 'claude-term-protocol'
 import type { TabId, TabStatus } from '../../shared/types'
 import type { Presence } from '../presence'
@@ -28,7 +30,9 @@ export const FEED_POLL_MS = 1_000
 export function toSession(
   status: TabStatus,
   pendingPromptIds: string[],
-  title?: string
+  title?: string,
+  aliases: string[] = [],
+  readOnly = false
 ): CompanionSession {
   return {
     tabId: status.tabId,
@@ -43,7 +47,11 @@ export function toSession(
     pendingPromptIds,
     doing: status.activity === 'busy' ? (status.doing ?? null) : null,
     running: status.running ?? [],
-    ...(title ? { title } : {})
+    ...(title ? { title } : {}),
+    ticket: ticketOf(status.git),
+    folders: [status.cwd, ...status.addedDirs.filter((d) => d !== status.cwd)],
+    aliases,
+    ...(readOnly ? { readOnly } : {})
   }
 }
 
@@ -51,7 +59,13 @@ export function toSession(
 export interface AssistantHooks {
   board: () => Promise<BoardItem[]>
   projects: () => Promise<ProjectInfo[]>
-  open: (req: { folder?: string; itemId?: string; prompt?: string }) => Promise<OpenResult>
+  /** one of `folder`, `itemId` or `sessionId` (focus its tab, or resume it when it ended) */
+  open: (req: {
+    folder?: string
+    itemId?: string
+    sessionId?: string
+    prompt?: string
+  }) => Promise<OpenResult>
 }
 
 /** The keep-awake hold, for every device to show and set. */
@@ -81,8 +95,16 @@ export interface CompanionHubDeps {
   addRule?: (cwd: string, rule: string) => boolean
   /** The tab's visible terminal rows, or null if the renderer did not answer. */
   screen: (tabId: TabId) => Promise<string[] | null>
-  /** The tab's name as its tab bar shows it. */
+  /** The session's name, as every app shows it. */
   tabTitle?: (tabId: TabId) => string | null
+  /** Names the tab's session had before, newest first. */
+  aliasesOf?: (tabId: TabId) => string[]
+  /** the tab's session started read-only */
+  readOnlyOf?: (tabId: TabId) => boolean
+  /** Rename the tab's live session; false when it has none. */
+  rename?: (tabId: TabId, name: string) => boolean
+  /** Sessions, open or ended, matching what a device searched for. */
+  findSessions?: (query: string) => SessionMatch[]
   /** Bring the tab's window forward and switch to the tab. */
   focusTab?: (tabId: TabId) => void
   /** Until when the Mac is kept awake; devices are told only when this is given. */
@@ -227,7 +249,9 @@ export class CompanionHub {
 
   private session(status: TabStatus): CompanionSession {
     const title = this.deps.tabTitle?.(status.tabId) ?? undefined
-    return toSession(status, this.promptIds(status.tabId), title)
+    const aliases = this.deps.aliasesOf?.(status.tabId) ?? []
+    const readOnly = this.deps.readOnlyOf?.(status.tabId) ?? false
+    return toSession(status, this.promptIds(status.tabId), title, aliases, readOnly)
   }
 
   /**
@@ -416,13 +440,14 @@ export class CompanionHub {
       }
 
       case 'openSession': {
-        const { requestId, folder, itemId, prompt } = frame
+        const { requestId, folder, itemId, sessionId, prompt } = frame
         const refuse = (message: string): void =>
           server.sendTo(deviceId, { type: 'error', code: 'not-started', message })
         if (!this.assistant) return refuse('this host cannot start sessions')
-        if (!folder === !itemId) return refuse('give a folder or a board item, not both')
+        if ([folder, itemId, sessionId].filter(Boolean).length !== 1)
+          return refuse('give one of a folder, a board item or a session')
         void this.assistant
-          .open({ folder, itemId, prompt })
+          .open({ folder, itemId, sessionId, prompt })
           .catch((err: unknown) => ({ ok: false as const, error: String(err) }))
           .then((res) =>
             res.ok
@@ -431,6 +456,24 @@ export class CompanionHub {
           )
         return
       }
+
+      case 'findSessions':
+        server.sendTo(deviceId, {
+          type: 'foundSessions',
+          requestId: frame.requestId,
+          sessions: this.deps.findSessions?.(frame.query) ?? []
+        })
+        return
+
+      case 'rename':
+        if (!this.deps.rename?.(frame.tabId, frame.name)) {
+          server.sendTo(deviceId, {
+            type: 'error',
+            code: 'no-such-session',
+            message: 'no live session in that tab'
+          })
+        }
+        return
 
       case 'focus':
         if (!this.deps.snapshot(frame.tabId)) {

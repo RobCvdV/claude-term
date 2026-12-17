@@ -994,6 +994,23 @@ export function StatusBar({ status, color, onOpenDocs }: Props): React.JSX.Eleme
           ●
         </span>
       )}
+      {status?.claudeActive && status.folderClash && tabId && (
+        <button
+          className="stat-link tone-orange"
+          onClick={() => window.claudeTerm.offerFolderClash(tabId)}
+          title={`“${status.folderClash.name}” already writes in ${status.folderClash.folder}: this session's prompts wait. Click to choose.`}
+        >
+          ⚠ folder in use
+        </button>
+      )}
+      {status?.claudeActive && status.readOnly && (
+        <span
+          className="dim"
+          title="Read-only beside a session that writes in this folder: Manual mode only, and every file edit asks you. Shell commands you allowed still run."
+        >
+          read-only
+        </span>
+      )}
       {git && (
         <span className="git-stats">
           {/* the changed count is the way into the diff — it is what you are
