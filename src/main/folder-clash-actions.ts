@@ -31,8 +31,8 @@ export async function askClash(
     detail:
       `${holder.folder}\n\nTwo sessions writing in one folder trip over each other.` +
       (kind === 'start'
-        ? ' A read-only session may share it: it is told to change no files there.'
-        : ' This session may use it read-only, or drop it again with /ct-remove-dir.') +
+        ? ' A read-only session may share it: it runs in Manual mode only, and every file edit asks you.'
+        : ' This session may use it read-only (every edit there asks you), or drop it again with /ct-remove-dir.') +
       (open ? ' Its prompts wait until you choose.' : ''),
     buttons: choices.map(([, label]) => label),
     defaultId: 0,

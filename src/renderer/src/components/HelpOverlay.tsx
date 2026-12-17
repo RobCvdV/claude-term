@@ -228,10 +228,11 @@ function Guide(): React.JSX.Element {
           read-only. A folder added with <code>/add-dir</code> that another session writes in waits
           too, until you use it read-only or drop it again with <code>/ct-remove-dir</code>. Until
           you choose, the session&apos;s prompts are held and the status bar shows{' '}
-          <b>⚠ folder in use</b>; click it to choose. Read-only is a note to the session, not
-          enforced. Folders a project&apos;s settings add to every session, and worktrees nested
-          inside a repo, don&apos;t count. Claudia and the phone are told which session holds the
-          folder instead of a dialog.
+          <b>⚠ folder in use</b>; click it to choose. A read-only session runs in Manual mode only
+          (a prompt in another mode is held) and every file edit asks you; shell commands you
+          allowed still run. Folders a project&apos;s settings add to every session, and worktrees
+          nested inside a repo, don&apos;t count. Claudia and the phone are told which session holds
+          the folder instead of a dialog.
         </p>
       </section>
       <section>

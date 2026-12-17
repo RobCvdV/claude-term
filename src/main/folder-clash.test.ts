@@ -149,6 +149,62 @@ describe('FolderGuard', () => {
     expect(g.guard.clash('c')).toBeNull()
   })
 
+  it('read-only allows Manual mode only', async () => {
+    const g = setup('readOnly')
+    g.put(tab('a'))
+    g.startIn(tab('b'))
+    await g.settle()
+    expect(g.prompt('b', { permission_mode: 'acceptEdits' })).toMatchObject({ decision: 'block' })
+    expect(g.prompt('b', { permission_mode: 'plan' })).toMatchObject({ decision: 'block' })
+    expect(g.prompt('b', { permission_mode: 'default' })).not.toHaveProperty('decision')
+    // a prompt without the mode goes by the last one a hook reported
+    g.guard.onHook('b', {
+      hook_event_name: 'PostToolUse',
+      session_id: 's-b',
+      permission_mode: 'auto'
+    })
+    expect(g.prompt('b')).toMatchObject({ decision: 'block' })
+    // a writing session may use any mode
+    expect(g.prompt('a', { permission_mode: 'bypassPermissions' })).toBeNull()
+  })
+
+  it("a read-only session's file edits always ask", async () => {
+    const g = setup('readOnly')
+    g.put(tab('a'))
+    g.startIn(tab('b'))
+    await g.settle()
+    const edit = (tabId: string, file: string): Record<string, unknown> | null =>
+      g.guard.hookReply(tabId, {
+        hook_event_name: 'PreToolUse',
+        session_id: `s-${tabId}`,
+        tool_name: 'Edit',
+        tool_input: { file_path: file }
+      })
+    expect(edit('b', '/anywhere/x.ts')).toMatchObject({
+      hookSpecificOutput: { permissionDecision: 'ask' }
+    })
+    expect(edit('a', `${HOME}/Dev/app/x.ts`)).toBeNull()
+  })
+
+  it('an edit in a folder used read-only asks, one elsewhere does not', async () => {
+    const g = setup('readOnly')
+    g.put(tab('a'))
+    g.startIn(tab('b', { cwd: '/other' }))
+    g.put(tab('b', { cwd: '/other', addedDirs: [`${HOME}/Dev/app`] }))
+    await g.settle()
+    const edit = (file: string): Record<string, unknown> | null =>
+      g.guard.hookReply('b', {
+        hook_event_name: 'PreToolUse',
+        session_id: 's-b',
+        tool_name: 'Write',
+        tool_input: { file_path: file }
+      })
+    expect(edit(`${HOME}/Dev/app/src/x.ts`)).toMatchObject({
+      hookSpecificOutput: { permissionDecision: 'ask' }
+    })
+    expect(edit('/other/x.ts')).toBeNull()
+  })
+
   it('go to: shows the holder and ends the second session', async () => {
     const g = setup('goto')
     g.put(tab('a'))

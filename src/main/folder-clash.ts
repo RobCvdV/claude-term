@@ -68,11 +68,20 @@ export interface GuardDeps {
 
 const READ_ONLY_NOTE =
   'claude-term: this session started read-only, because another session writes in its folder.' +
-  ' Read, search and answer, but change no files there.'
+  ' Read, search and answer, but change no files there; every edit asks the developer.'
 
 const readOnlyThere = (folders: string[]): string =>
   `claude-term: another session writes in ${folders.join(', ')}.` +
   ' Read there, but change no files in it.'
+
+/** Manual: every change waits for the developer's yes. Any other mode makes changing easier. */
+const MANUAL = 'default'
+
+const pathIn = (input: unknown): string | null => {
+  const o = (input ?? {}) as Record<string, unknown>
+  const p = o.file_path ?? o.notebook_path
+  return typeof p === 'string' && p ? p : null
+}
 
 const WRITABLE_NOTE =
   'claude-term: this session is no longer read-only: no other session writes in its folder now.'
@@ -101,6 +110,8 @@ export class FolderGuard {
   private seen = new Map<TabId, string[]>()
   /** extra folders a session uses read-only, by session id */
   private readOnlyIn = new Map<string, string[]>()
+  /** the permission mode the tab's session last reported */
+  private modes = new Map<TabId, string>()
 
   constructor(private readonly deps: GuardDeps) {}
 
@@ -113,7 +124,9 @@ export class FolderGuard {
 
   closed(tabId: TabId): void {
     for (const set of [this.restored, this.wantReadOnly, this.asking]) set.delete(tabId)
-    for (const map of [this.sessions, this.blocked, this.notes, this.seen]) map.delete(tabId)
+    for (const map of [this.sessions, this.blocked, this.notes, this.seen, this.modes]) {
+      map.delete(tabId)
+    }
   }
 
   private overlap(a: string, b: string): boolean {
@@ -147,6 +160,10 @@ export class FolderGuard {
 
   /** Every hook: a session starting in a tab is where a clash is noticed. */
   onHook(tabId: TabId, evt: HookEvent): void {
+    const own = this.sessions.get(tabId)
+    if (typeof evt.permission_mode === 'string' && (!own || evt.session_id === own)) {
+      this.modes.set(tabId, evt.permission_mode)
+    }
     if (evt.hook_event_name !== 'SessionStart' || typeof evt.session_id !== 'string') return
     const snap = this.deps.snapshot(tabId)
     if (!snap) return
@@ -173,6 +190,7 @@ export class FolderGuard {
     const { tabId } = status
     if (!status.claudeActive) {
       this.sessions.delete(tabId)
+      this.modes.delete(tabId)
       this.seen.delete(tabId)
       this.blocked.delete(tabId)
       this.deps.changed(tabId)
@@ -269,12 +287,23 @@ export class FolderGuard {
     this.deps.changed(tabId)
   }
 
-  /** The guard's part of a UserPromptSubmit reply: a block, or notes for the model. */
+  /** The guard's part of a hook reply: a block, a forced ask, or notes for the model. */
   hookReply(tabId: TabId, evt: HookEvent): Record<string, unknown> | null {
-    if (evt.hook_event_name !== 'UserPromptSubmit') return null
     const own = this.sessions.get(tabId)
     // a background agent started from this tab fires its hooks here too
     if (own && evt.session_id && evt.session_id !== own) return null
+    if (evt.hook_event_name === 'PreToolUse') return this.editAsk(tabId, own, evt)
+    if (evt.hook_event_name !== 'UserPromptSubmit') return null
+    const mode =
+      typeof evt.permission_mode === 'string' ? evt.permission_mode : this.modes.get(tabId)
+    if (this.readOnly(tabId) && mode && mode !== MANUAL) {
+      return {
+        decision: 'block',
+        reason:
+          'claude-term: this session is read-only, because another session writes in its folder.' +
+          ' Only Manual mode is allowed here: switch with ⇧Tab and send again.'
+      }
+    }
     const b = this.blocked.get(tabId)
     if (b) {
       void this.offer(tabId)
@@ -303,6 +332,29 @@ export class FolderGuard {
           }
         }
       : null
+  }
+
+  /** A read-only session's file edit always waits for the developer, in any mode. */
+  private editAsk(
+    tabId: TabId,
+    own: string | undefined,
+    evt: HookEvent
+  ): Record<string, unknown> | null {
+    const path = pathIn(evt.tool_input)
+    const shared = own ? (this.readOnlyIn.get(own) ?? []) : []
+    const where = this.readOnly(tabId)
+      ? 'this session is read-only'
+      : path && shared.some((f) => this.overlap(f, path))
+        ? `${path} is in a folder this session uses read-only`
+        : null
+    if (!where) return null
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'ask',
+        permissionDecisionReason: `claude-term: ${where}; another session writes there.`
+      }
+    }
   }
 }
 

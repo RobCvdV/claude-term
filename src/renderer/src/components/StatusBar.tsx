@@ -1006,7 +1006,7 @@ export function StatusBar({ status, color, onOpenDocs }: Props): React.JSX.Eleme
       {status?.claudeActive && status.readOnly && (
         <span
           className="dim"
-          title="Started read-only beside a session that writes in this folder: it is told to change no files."
+          title="Read-only beside a session that writes in this folder: Manual mode only, and every file edit asks you. Shell commands you allowed still run."
         >
           read-only
         </span>
