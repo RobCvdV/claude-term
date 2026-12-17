@@ -178,6 +178,26 @@ describe('bitbucketStatusesCi', () => {
     expect(bitbucketStatusesCi({ values: [s('SUCCESSFUL')] })?.state).toBe('success')
     expect(bitbucketStatusesCi({ values: [] })).toBe(null)
   })
+
+  it('lets the newest status of a run replace older ones linking the same run', () => {
+    const run = 'https://devicefarm/runs/1'
+    const ci = bitbucketStatusesCi({
+      values: [
+        { state: 'SUCCESSFUL', name: '', url: run },
+        { state: 'FAILED', name: '', url: run },
+        { state: 'SUCCESSFUL', name: 'ci/circleci: ios', url: 'https://circleci/job/1' }
+      ]
+    })
+    expect(ci?.state).toBe('success')
+    expect(
+      bitbucketStatusesCi({
+        values: [
+          { state: 'FAILED', url: 'u/a' },
+          { state: 'SUCCESSFUL', url: 'u/b' }
+        ]
+      })?.state
+    ).toBe('failed')
+  })
 })
 
 describe('joinWork', () => {
