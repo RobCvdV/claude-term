@@ -4,21 +4,36 @@ import type { HookEvent, TabId, TabStatus } from '../shared/types'
 export interface Holder {
   tabId: TabId
   name: string
+  /** the folder of the asking session that the holder writes in */
   folder: string
 }
 
 export type ClashChoice = 'goto' | 'worktree' | 'readOnly' | 'later'
+/** `start`: a session starting in its own folder; `folder`: an extra folder it uses */
+export type ClashKind = 'start' | 'folder'
 
 const trim = (p: string): string => p.replace(/\/+$/, '') || '/'
 
-/** The same work: one folder, or one inside the other. Home and / hold everything, so never. */
-export function overlaps(a: string, b: string, home: string): boolean {
+/**
+ * The same work: one folder, or one inside the other. Home and / hold
+ * everything, so never; nor a checkout of its own nested inside (a worktree
+ * under `.claude/worktrees`, a repo in a repo).
+ */
+export function overlaps(
+  a: string,
+  b: string,
+  home: string,
+  isCheckout: (dir: string) => boolean = () => false
+): boolean {
   const x = trim(a)
   const y = trim(b)
   if (x === y) return true
   const [outer, inner] = x.length < y.length ? [x, y] : [y, x]
-  if (outer === '/' || outer === trim(home)) return false
-  return inner.startsWith(`${outer}/`)
+  if (outer === '/' || outer === trim(home) || !inner.startsWith(`${outer}/`)) return false
+  for (let dir = inner; dir.length > outer.length; dir = dir.slice(0, dir.lastIndexOf('/'))) {
+    if (isCheckout(dir)) return false
+  }
+  return true
 }
 
 /** Its own folder and what it /add-dir'd; the settings' extra folders are shared by design. */
@@ -37,9 +52,11 @@ export interface GuardDeps {
   setReadOnly: (sessionId: string, on: boolean) => void
   name: (tabId: TabId) => string
   fromSettings: (cwd: string) => string[]
+  /** a git checkout's root: a nested one is other work */
+  isCheckout: (dir: string) => boolean
   home: string
   /** asks the developer; `tabId` null while the tab isn't open yet */
-  ask: (tabId: TabId | null, holder: Holder, canWorktree: boolean) => Promise<ClashChoice>
+  ask: (tabId: TabId | null, holder: Holder, kind: ClashKind) => Promise<ClashChoice>
   goto: (tabId: TabId) => void
   /** end the blocked tab's session, keeping its shell */
   endSession: (tabId: TabId) => void
@@ -53,23 +70,37 @@ const READ_ONLY_NOTE =
   'claude-term: this session started read-only, because another session writes in its folder.' +
   ' Read, search and answer, but change no files there.'
 
+const readOnlyThere = (folders: string[]): string =>
+  `claude-term: another session writes in ${folders.join(', ')}.` +
+  ' Read there, but change no files in it.'
+
 const WRITABLE_NOTE =
   'claude-term: this session is no longer read-only: no other session writes in its folder now.'
 
+interface Blocked {
+  holder: Holder
+  sessionId: string
+  kind: ClashKind
+}
+
 /**
  * One writing session per folder. A second session that starts in a folder
- * another one writes in (its own folder or an /add-dir'd one) is blocked until
- * the developer sends it to that tab, into a new worktree, or makes it
- * read-only. Read-only is a promise the session is told about, not enforced.
+ * another one writes in is blocked until the developer sends it to that tab,
+ * into a new worktree, or makes it read-only; an /add-dir'd folder another one
+ * writes in waits until it is used read-only or removed again. Read-only is a
+ * promise the session is told about, not enforced.
  */
 export class FolderGuard {
-  private started = new Set<TabId>()
+  /** each tab's own session, as its SessionStart said (the statusline's id comes late) */
+  private sessions = new Map<TabId, string>()
   private restored = new Set<TabId>()
   private wantReadOnly = new Set<TabId>()
-  private blocked = new Map<TabId, { holder: Holder; sessionId: string; own: boolean }>()
+  private blocked = new Map<TabId, Blocked>()
   private asking = new Set<TabId>()
   private notes = new Map<TabId, string>()
   private seen = new Map<TabId, string[]>()
+  /** extra folders a session uses read-only, by session id */
+  private readOnlyIn = new Map<string, string[]>()
 
   constructor(private readonly deps: GuardDeps) {}
 
@@ -81,21 +112,24 @@ export class FolderGuard {
   }
 
   closed(tabId: TabId): void {
-    for (const set of [this.started, this.restored, this.wantReadOnly, this.asking]) {
-      set.delete(tabId)
-    }
-    this.blocked.delete(tabId)
-    this.notes.delete(tabId)
-    this.seen.delete(tabId)
+    for (const set of [this.restored, this.wantReadOnly, this.asking]) set.delete(tabId)
+    for (const map of [this.sessions, this.blocked, this.notes, this.seen]) map.delete(tabId)
+  }
+
+  private overlap(a: string, b: string): boolean {
+    return overlaps(a, b, this.deps.home, this.deps.isCheckout)
   }
 
   /** The other session writing where `folders` are, if any. */
   holderFor(folders: string[], self?: TabId): Holder | null {
     for (const s of this.deps.snapshots()) {
-      if (s.tabId === self || !s.claudeActive || !s.sessionId) continue
-      if (this.deps.isReadOnly(s.sessionId) || this.blocked.has(s.tabId)) continue
+      const id = this.sessions.get(s.tabId) ?? s.sessionId
+      if (s.tabId === self || !s.claudeActive || !id) continue
+      if (this.deps.isReadOnly(id) || this.blocked.has(s.tabId)) continue
+      const shared = this.readOnlyIn.get(id) ?? []
       for (const theirs of writingFolders(s, this.deps.fromSettings)) {
-        const mine = folders.find((f) => overlaps(f, theirs, this.deps.home))
+        if (shared.some((f) => this.overlap(f, theirs))) continue
+        const mine = folders.find((f) => this.overlap(f, theirs))
         if (mine) return { tabId: s.tabId, name: this.deps.name(s.tabId), folder: mine }
       }
     }
@@ -107,8 +141,8 @@ export class FolderGuard {
   }
 
   readOnly(tabId: TabId): boolean {
-    const snap = this.deps.snapshot(tabId)
-    return !!snap?.claudeActive && !!snap.sessionId && this.deps.isReadOnly(snap.sessionId)
+    const id = this.sessions.get(tabId)
+    return !!id && !!this.deps.snapshot(tabId)?.claudeActive && this.deps.isReadOnly(id)
   }
 
   /** Every hook: a session starting in a tab is where a clash is noticed. */
@@ -116,10 +150,18 @@ export class FolderGuard {
     if (evt.hook_event_name !== 'SessionStart' || typeof evt.session_id !== 'string') return
     const snap = this.deps.snapshot(tabId)
     if (!snap) return
-    // /clear starts a new session in the same tab: it stays what the old one was
-    const prev = snap.sessionId
-    if (this.started.has(tabId) && evt.source === 'clear' && prev && prev !== evt.session_id) {
-      if (this.deps.isReadOnly(prev)) this.deps.setReadOnly(evt.session_id, true)
+    const prev = this.sessions.get(tabId)
+    if (prev) {
+      // /clear and /resume swap the tab's session; a background agent's start is not the tab's
+      if (prev !== evt.session_id && (evt.source === 'clear' || evt.source === 'resume')) {
+        this.sessions.set(tabId, evt.session_id)
+        if (evt.source === 'clear' && this.deps.isReadOnly(prev)) {
+          this.deps.setReadOnly(evt.session_id, true)
+        }
+        const shared = this.readOnlyIn.get(prev)
+        if (shared) this.readOnlyIn.set(evt.session_id, shared)
+        this.deps.changed(tabId)
+      }
       return
     }
     const cwd = typeof evt.cwd === 'string' && evt.cwd ? evt.cwd : snap.cwd
@@ -130,36 +172,41 @@ export class FolderGuard {
   observe(status: TabStatus): void {
     const { tabId } = status
     if (!status.claudeActive) {
-      this.started.delete(tabId)
+      this.sessions.delete(tabId)
       this.seen.delete(tabId)
       this.blocked.delete(tabId)
       this.deps.changed(tabId)
-    } else if (status.sessionId) {
+    } else {
+      const id = this.sessions.get(tabId)
       const folders = writingFolders(status, this.deps.fromSettings)
-      if (!this.started.has(tabId)) {
+      if (!id) {
         // missed its SessionStart: the statusline's session is the tab's own
-        if (status.payload) this.start(tabId, status.sessionId, folders, status.cwd)
+        if (status.payload && status.sessionId) {
+          this.start(tabId, status.sessionId, folders, status.cwd)
+        }
       } else if (!this.blocked.has(tabId)) {
         const before = this.seen.get(tabId) ?? []
         const added = folders.filter((f) => !before.includes(f))
         this.seen.set(tabId, folders)
-        if (added.length) this.check(tabId, status.sessionId, added, false)
+        if (added.length) this.check(tabId, id, added, 'folder')
       }
     }
-    // a holder that ended, moved or went read-only lets its blocked sessions go
+    // free again when the holder ended, moved or went read-only, or the folder was dropped
     for (const [id, b] of this.blocked) {
       const s = this.deps.snapshot(id)
-      const still = s ? this.holderFor([b.holder.folder], id) : null
-      if (!still) {
+      const wanted =
+        !!s &&
+        writingFolders(s, this.deps.fromSettings).some((f) => this.overlap(f, b.holder.folder))
+      if (!wanted || !this.holderFor([b.holder.folder], id)) {
         this.blocked.delete(id)
+        if (s) this.seen.set(id, writingFolders(s, this.deps.fromSettings))
         this.deps.changed(id)
       }
     }
   }
 
   private start(tabId: TabId, sessionId: string, folders: string[], cwd: string): void {
-    if (this.started.has(tabId)) return
-    this.started.add(tabId)
+    this.sessions.set(tabId, sessionId)
     this.seen.set(tabId, folders)
     if (this.wantReadOnly.delete(tabId)) this.deps.setReadOnly(sessionId, true)
     else if (this.restored.delete(tabId)) {
@@ -170,23 +217,22 @@ export class FolderGuard {
         this.deps.setReadOnly(sessionId, false)
         this.notes.set(tabId, WRITABLE_NOTE)
       }
-    } else this.check(tabId, sessionId, folders, true, cwd)
+    } else {
+      const holder = this.holderFor([cwd], tabId)
+      if (holder) this.block(tabId, sessionId, holder, 'start')
+      else this.check(tabId, sessionId, folders, 'folder')
+    }
     this.deps.changed(tabId)
   }
 
-  private check(
-    tabId: TabId,
-    sessionId: string,
-    folders: string[],
-    starting: boolean,
-    cwd?: string
-  ): void {
+  private check(tabId: TabId, sessionId: string, folders: string[], kind: ClashKind): void {
     if (this.deps.isReadOnly(sessionId)) return
     const holder = this.holderFor(folders, tabId)
-    if (!holder) return
-    // a worktree only replaces the session's own folder, not an /add-dir'd one
-    const own = starting && !!cwd && overlaps(holder.folder, cwd, this.deps.home)
-    this.blocked.set(tabId, { holder, sessionId, own })
+    if (holder) this.block(tabId, sessionId, holder, kind)
+  }
+
+  private block(tabId: TabId, sessionId: string, holder: Holder, kind: ClashKind): void {
+    this.blocked.set(tabId, { holder, sessionId, kind })
     this.deps.changed(tabId)
     void this.offer(tabId)
   }
@@ -198,22 +244,27 @@ export class FolderGuard {
     this.asking.add(tabId)
     let choice: ClashChoice
     try {
-      choice = await this.deps.ask(tabId, b.holder, b.own)
+      choice = await this.deps.ask(tabId, b.holder, b.kind)
     } finally {
       this.asking.delete(tabId)
     }
-    if (this.blocked.get(tabId) !== b) return
-    if (choice === 'later') return
-    if (choice === 'worktree') {
+    if (this.blocked.get(tabId) !== b || choice === 'later') return
+    if (choice === 'worktree' && b.kind === 'start') {
       const note = await this.deps.moveToWorktree(tabId, b.holder.folder, b.sessionId)
       if (note === null) return
       this.notes.set(tabId, note)
-    } else if (choice === 'goto') {
+    } else if (choice === 'goto' && b.kind === 'start') {
       this.deps.goto(b.holder.tabId)
       this.deps.endSession(tabId)
-    } else {
+    } else if (choice === 'readOnly' && b.kind === 'start') {
       this.deps.setReadOnly(b.sessionId, true)
-    }
+    } else if (choice === 'readOnly') {
+      const shared = this.readOnlyIn.get(b.sessionId) ?? []
+      this.readOnlyIn.set(b.sessionId, [...shared, b.holder.folder])
+      this.notes.set(tabId, readOnlyThere([b.holder.folder]))
+      // the folder no longer counts as one it writes in, so it can't block others either
+      this.seen.set(tabId, [...(this.seen.get(tabId) ?? []), b.holder.folder])
+    } else return
     this.blocked.delete(tabId)
     this.deps.changed(tabId)
   }
@@ -221,9 +272,9 @@ export class FolderGuard {
   /** The guard's part of a UserPromptSubmit reply: a block, or notes for the model. */
   hookReply(tabId: TabId, evt: HookEvent): Record<string, unknown> | null {
     if (evt.hook_event_name !== 'UserPromptSubmit') return null
-    const snap = this.deps.snapshot(tabId)
+    const own = this.sessions.get(tabId)
     // a background agent started from this tab fires its hooks here too
-    if (snap?.sessionId && evt.session_id && evt.session_id !== snap.sessionId) return null
+    if (own && evt.session_id && evt.session_id !== own) return null
     const b = this.blocked.get(tabId)
     if (b) {
       void this.offer(tabId)
@@ -231,20 +282,24 @@ export class FolderGuard {
         decision: 'block',
         reason:
           `claude-term: "${b.holder.name}" already writes in ${b.holder.folder}. ` +
-          'Choose in the dialog: go to that tab, a new worktree, or read-only.'
+          (b.kind === 'start'
+            ? 'Choose in the dialog: go to that tab, a new worktree, or read-only.'
+            : 'Choose in the dialog to use it read-only, or remove it with /ct-remove-dir.')
       }
     }
     const typed = evt.source === undefined || evt.source === 'user'
     if (!typed) return null
-    const notes = [this.notes.get(tabId), this.readOnly(tabId) ? READ_ONLY_NOTE : null].filter(
-      (n): n is string => !!n
-    )
+    const shared = own ? (this.readOnlyIn.get(own) ?? []) : []
+    const notes = [
+      this.notes.get(tabId),
+      this.readOnly(tabId) ? READ_ONLY_NOTE : shared.length ? readOnlyThere(shared) : null
+    ].filter((n): n is string => !!n)
     this.notes.delete(tabId)
     return notes.length
       ? {
           hookSpecificOutput: {
             hookEventName: 'UserPromptSubmit',
-            additionalContext: notes.join('\n\n')
+            additionalContext: [...new Set(notes)].join('\n\n')
           }
         }
       : null

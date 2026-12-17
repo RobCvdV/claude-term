@@ -10,6 +10,7 @@ import {
 } from './folder-clash'
 
 const HOME = '/Users/me'
+const NESTED_WORKTREE = `${HOME}/Dev/app/.claude/worktrees/x`
 
 const tab = (tabId: string, over: Partial<TabStatus> = {}): TabStatus =>
   ({
@@ -34,6 +35,7 @@ function setup(choice: ClashChoice = 'later', settings: Record<string, string[]>
     setReadOnly: (id, on) => void (on ? readOnly.add(id) : readOnly.delete(id)),
     name: (id) => `name ${id}`,
     fromSettings: (cwd) => settings[cwd] ?? [],
+    isCheckout: (dir) => dir === NESTED_WORKTREE,
     home: HOME,
     ask: vi.fn(async () => choice),
     goto: vi.fn(),
@@ -92,7 +94,7 @@ describe('FolderGuard', () => {
     g.startIn(tab('b'))
     await g.settle()
     expect(g.guard.clash('b')).toEqual({ tabId: 'a', name: 'name a', folder: `${HOME}/Dev/app` })
-    expect(g.deps.ask).toHaveBeenCalledWith('b', expect.objectContaining({ tabId: 'a' }), true)
+    expect(g.deps.ask).toHaveBeenCalledWith('b', expect.objectContaining({ tabId: 'a' }), 'start')
     expect(g.prompt('b')).toMatchObject({ decision: 'block' })
     expect(g.guard.clash('a')).toBeNull()
   })
@@ -101,7 +103,35 @@ describe('FolderGuard', () => {
     const g = setup()
     g.put(tab('a'))
     g.startIn(tab('b', { cwd: `${HOME}/Dev/.worktrees/app/x` }))
+    g.startIn(tab('c', { cwd: NESTED_WORKTREE }))
     expect(g.guard.clash('b')).toBeNull()
+    expect(g.guard.clash('c')).toBeNull()
+  })
+
+  it("knows the tab's session before the statusline does", async () => {
+    const g = setup()
+    g.put(tab('a'))
+    // the statusline hasn't reported the new session; the snapshot still has an old id
+    g.startIn(tab('b'))
+    g.tabs.set('b', tab('b', { sessionId: 'old' }))
+    await g.settle()
+    expect(
+      g.guard.hookReply('b', { hook_event_name: 'UserPromptSubmit', session_id: 's-b' })
+    ).toMatchObject({ decision: 'block' })
+  })
+
+  it('a read-only start gets its note on the very first prompt', () => {
+    const g = setup()
+    g.put(tab('a'))
+    g.guard.opened('b', { readOnly: true })
+    g.startIn(tab('b'))
+    g.tabs.set('b', tab('b', { sessionId: null }))
+    expect(g.guard.readOnly('b')).toBe(true)
+    const reply = g.guard.hookReply('b', {
+      hook_event_name: 'UserPromptSubmit',
+      session_id: 's-b'
+    }) as { hookSpecificOutput: { additionalContext: string } }
+    expect(reply.hookSpecificOutput.additionalContext).toMatch(/read-only/)
   })
 
   it('read-only: the session goes on, told to change nothing', async () => {
@@ -229,7 +259,37 @@ describe('FolderGuard', () => {
     g.put(tab('b', { cwd: '/other', addedDirs: [`${HOME}/Dev/app/src`] }))
     await g.settle()
     expect(g.guard.clash('b')?.folder).toBe(`${HOME}/Dev/app/src`)
-    expect(g.deps.ask).toHaveBeenCalledWith('b', expect.anything(), false)
+    expect(g.deps.ask).toHaveBeenCalledWith('b', expect.anything(), 'folder')
+  })
+
+  it('an /add-dir clash used read-only goes on without ending the session', async () => {
+    const g = setup('readOnly')
+    g.put(tab('a'))
+    g.startIn(tab('b', { cwd: '/other' }))
+    g.put(tab('b', { cwd: '/other', addedDirs: [`${HOME}/Dev/app`] }))
+    await g.settle()
+    expect(g.deps.endSession).not.toHaveBeenCalled()
+    expect(g.guard.clash('b')).toBeNull()
+    expect(g.readOnly.has('s-b')).toBe(false)
+    const reply = g.prompt('b') as { hookSpecificOutput: { additionalContext: string } }
+    expect(reply.hookSpecificOutput.additionalContext).toMatch(/change no files in it/)
+    // it still holds its own folder
+    g.startIn(tab('c', { cwd: '/other' }))
+    expect(g.guard.clash('c')?.tabId).toBe('b')
+    // and doesn't hold the one it reads
+    g.put(tab('a', { claudeActive: false }))
+    g.startIn(tab('d'))
+    expect(g.guard.clash('d')).toBeNull()
+  })
+
+  it('dropping the folder again lets the session go', async () => {
+    const g = setup()
+    g.put(tab('a'))
+    g.startIn(tab('b', { cwd: '/other' }))
+    g.put(tab('b', { cwd: '/other', addedDirs: [`${HOME}/Dev/app`] }))
+    await g.settle()
+    g.put(tab('b', { cwd: '/other', addedDirs: [] }))
+    expect(g.guard.clash('b')).toBeNull()
   })
 
   it('ignores folders both get from their settings', () => {

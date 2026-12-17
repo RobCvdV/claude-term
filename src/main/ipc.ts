@@ -246,12 +246,13 @@ export function createServices(windows: TerminalWindows): AppServices {
       }),
     name: (tabId) => naming.display(tabId) ?? windows.titleOf(tabId) ?? 'another session',
     fromSettings: settingsDirs,
+    isCheckout: (dir) => existsSync(join(dir, '.git')),
     home: homedir(),
-    ask: (tabId, holder, canWorktree) =>
+    ask: (tabId, holder, kind) =>
       askClash(
         (tabId && windows.windowOfTab(tabId)) || windows.focusedOrPrimary(),
         holder,
-        canWorktree,
+        kind,
         !!tabId
       ),
     goto: (tabId) => windows.activate(tabId),
@@ -717,7 +718,12 @@ export function registerIpc(
       let note: string | undefined
       const holder = !opts?.restore && starts ? services.guard.holderFor([dir]) : null
       if (holder) {
-        const choice = await askClash(BrowserWindow.fromWebContents(e.sender), holder, true, false)
+        const choice = await askClash(
+          BrowserWindow.fromWebContents(e.sender),
+          holder,
+          'start',
+          false
+        )
         if (choice === 'worktree') {
           const name = (resume && services.sessionIndex.get(resume)?.name) || ''
           const wt = await addSessionWorktree(dir, name || `session-${tabId.slice(0, 8)}`)

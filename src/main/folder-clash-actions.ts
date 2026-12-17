@@ -1,7 +1,7 @@
 import { BrowserWindow, dialog } from 'electron'
 import { existsSync } from 'fs'
 import { basename, dirname, join } from 'path'
-import type { ClashChoice, Holder } from './folder-clash'
+import type { ClashChoice, ClashKind, Holder } from './folder-clash'
 import { git as gitOrThrow } from './jira-start'
 import { remoteOf } from './work-start'
 import { appSettings } from './app-settings'
@@ -10,21 +10,29 @@ import { appSettings } from './app-settings'
 export async function askClash(
   win: BrowserWindow | null,
   holder: Holder,
-  canWorktree: boolean,
+  kind: ClashKind,
   open: boolean
 ): Promise<ClashChoice> {
-  const choices: [ClashChoice, string][] = [
-    ['goto', `Go to “${holder.name}”`],
-    ...(canWorktree ? [['worktree', 'New worktree'] as [ClashChoice, string]] : []),
-    ['readOnly', 'Start read-only'],
-    ['later', open ? 'Decide later' : 'Cancel']
-  ]
+  const choices: [ClashChoice, string][] =
+    kind === 'start'
+      ? [
+          ['goto', `Go to “${holder.name}”`],
+          ['worktree', 'New worktree'],
+          ['readOnly', 'Start read-only'],
+          ['later', open ? 'Decide later' : 'Cancel']
+        ]
+      : [
+          ['readOnly', 'Use it read-only'],
+          ['later', 'Decide later']
+        ]
   const opts: Electron.MessageBoxOptions = {
     type: 'warning',
     message: `“${holder.name}” already writes in ${basename(holder.folder)}`,
     detail:
       `${holder.folder}\n\nTwo sessions writing in one folder trip over each other.` +
-      ` A read-only session may share it: it is told to change no files there.` +
+      (kind === 'start'
+        ? ' A read-only session may share it: it is told to change no files there.'
+        : ' This session may use it read-only, or drop it again with /ct-remove-dir.') +
       (open ? ' Its prompts wait until you choose.' : ''),
     buttons: choices.map(([, label]) => label),
     defaultId: 0,
