@@ -76,9 +76,13 @@ export interface ClaudeTermApi {
     addedDirs?: string[],
     removedDirs?: string[],
     /** a setup command, then claude with this first prompt (with `resume`: sent to the resumed one) */
-    launch?: TabLaunch
-  ): Promise<TabInfo>
+    launch?: TabLaunch,
+    /** `restore`: a saved tab comes back as it was, never asked about */
+    opts?: { restore?: boolean }
+  ): Promise<TabInfo | null>
   closeTab(tabId: TabId): Promise<void>
+  /** ask again what a session blocked by another one's folder should do */
+  offerFolderClash(tabId: TabId): void
   /** Drop every tab main still holds for this window. A renderer calls it as it
    *  loads: anything registered belongs to a previous load, its PTY still running. */
   resetTabs(): Promise<void>
@@ -354,9 +358,10 @@ function subscribe<Args extends unknown[]>(
 const api: ClaudeTermApi = {
   platform: process.platform,
   boot: () => ipcRenderer.invoke('window:boot'),
-  createTab: (cwd, resume, addedDirs, removedDirs, launch) =>
-    ipcRenderer.invoke('tab:create', cwd, resume, addedDirs, removedDirs, launch),
+  createTab: (cwd, resume, addedDirs, removedDirs, launch, opts) =>
+    ipcRenderer.invoke('tab:create', cwd, resume, addedDirs, removedDirs, launch, opts),
   closeTab: (tabId) => ipcRenderer.invoke('tab:close', tabId),
+  offerFolderClash: (tabId) => ipcRenderer.send('clash:offer', tabId),
   resetTabs: () => ipcRenderer.invoke('tab:reset'),
   restartTab: (tabId) => ipcRenderer.invoke('tab:restart', tabId),
   renameSession: (tabId, name) => ipcRenderer.invoke('session:rename', tabId, name),

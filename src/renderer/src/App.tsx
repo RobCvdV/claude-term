@@ -412,6 +412,8 @@ export default function App(): React.JSX.Element {
         undefined,
         launch
       )
+      // the developer went elsewhere: another session already writes in that folder
+      if (!tab) return
       setTabs((prev) => [...prev, tab])
       setActiveId(tab.tabId)
       const snapshot = await window.claudeTerm.statusSnapshot(tab.tabId)
@@ -442,7 +444,15 @@ export default function App(): React.JSX.Element {
     const statusInit: Record<TabId, TabStatus | null> = {}
     for (const t of saved.tabs) {
       const resume = t.claudeActive && t.sessionId ? t.sessionId : undefined
-      const tab = await window.claudeTerm.createTab(t.cwd, resume, t.addedDirs, t.removedDirs)
+      const tab = await window.claudeTerm.createTab(
+        t.cwd,
+        resume,
+        t.addedDirs,
+        t.removedDirs,
+        undefined,
+        { restore: true }
+      )
+      if (!tab) continue
       created.push({ ...tab, title: t.title || tab.title })
       lastKnown.current.set(tab.tabId, {
         sessionId: t.sessionId ?? null,

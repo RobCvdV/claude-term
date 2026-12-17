@@ -53,6 +53,9 @@ You need the `claude` CLI on your `PATH`.
   in Claude Code, claude.ai, the phone and Claudia. Rename it from the tab's right-click menu or
   with `/rename`; your name stays until new work starts. A plain terminal is named after its folder.
   Tint a tab with `/ct-color`.
+- One writing session per folder: a session that starts where another one writes (its folder or
+  an `/add-dir`'d one) waits until you go to that tab, move it into a new worktree, or start it
+  read-only (the status bar's **⚠ folder in use** asks again).
 - The dot on a tab shows its state:
 
   | Dot          | Meaning                                                                              |

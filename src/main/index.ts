@@ -264,7 +264,13 @@ app.whenReady().then(async () => {
     windows,
     ptys: services.ptys,
     status: services.status,
-    refresh: () => board.refresh()
+    refresh: () => board.refresh(),
+    heldBy: (folder: string) => heldBy(folder)
+  }
+  // an assistant can't answer the clash dialog: it hears why instead
+  const heldBy = (folder: string): string | null => {
+    const holder = services.guard.holderFor([folder])
+    return holder ? `"${holder.name}" already works in ${holder.folder}` : null
   }
   /** A session found by search: its tab when it is open, else resumed in a new one. */
   const openSession = async (
@@ -281,6 +287,8 @@ app.whenReady().then(async () => {
     }
     const folder = services.sessionIndex.get(sessionId)?.folders[0]
     if (!folder) return { ok: false, error: 'no such session' }
+    const busy = heldBy(folder)
+    if (busy) return { ok: false, error: busy }
     const win = windows.focusedOrPrimary()
     if (!win) return { ok: false, error: 'no terminal window' }
     bringForward(win)
@@ -321,6 +329,8 @@ app.whenReady().then(async () => {
         ...services.status.allSnapshots().map((s) => s.cwd)
       ])
       if (!folder || !known.has(folder)) return { ok: false, error: 'not a known project folder' }
+      const busy = heldBy(folder)
+      if (busy) return { ok: false, error: busy }
       if (!win) return { ok: false, error: 'no terminal window' }
       bringForward(win)
       win.webContents.send('folder:openTab', folder, { prompt })

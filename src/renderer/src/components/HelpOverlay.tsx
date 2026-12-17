@@ -221,6 +221,18 @@ function Guide(): React.JSX.Element {
         </p>
       </section>
       <section>
+        <h3>One writing session per folder</h3>
+        <p>
+          A session that starts where another one already writes (its folder, or one it added with{' '}
+          <code>/add-dir</code>) waits: a dialog offers to go to that session&apos;s tab, to move
+          the new one into a fresh worktree, or to start it read-only. Until you choose, its prompts
+          are held and the status bar shows <b>⚠ folder in use</b>; click it to choose. A read-only
+          session is told to change no files there; nothing enforces it. Folders a project&apos;s
+          settings add to every session don&apos;t count. Claudia and the phone get told which
+          session holds the folder instead of a dialog.
+        </p>
+      </section>
+      <section>
         <h3>Several windows</h3>
         <p>
           ⌘N opens another terminal window. A tab moves with its session still running — ⇧⌘N to a

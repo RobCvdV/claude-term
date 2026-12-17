@@ -815,6 +815,24 @@ export class StatusServer {
     this.onUpdate(tab.status)
   }
 
+  /** The tab's session is read-only, or waits on a folder clash (see FolderGuard). */
+  setFolderState(
+    tabId: TabId,
+    readOnly: boolean,
+    clash: { name: string; folder: string } | null
+  ): void {
+    const tab = this.tabs.get(tabId)
+    if (!tab || this.frozen) return
+    const was = tab.status
+    const sameClash =
+      (was.folderClash?.name ?? null) === (clash?.name ?? null) &&
+      (was.folderClash?.folder ?? null) === (clash?.folder ?? null)
+    if (!!was.readOnly === readOnly && sameClash) return
+    tab.status.readOnly = readOnly
+    tab.status.folderClash = clash ? { name: clash.name, folder: clash.folder } : null
+    this.onUpdate(tab.status)
+  }
+
   /** A real feed reached this tab — the synthetic attached poll stands down. */
   private markFeedLive(tabId: TabId): void {
     const feed = this.attached.get(tabId)

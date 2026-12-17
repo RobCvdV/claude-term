@@ -31,7 +31,8 @@ export function toSession(
   status: TabStatus,
   pendingPromptIds: string[],
   title?: string,
-  aliases: string[] = []
+  aliases: string[] = [],
+  readOnly = false
 ): CompanionSession {
   return {
     tabId: status.tabId,
@@ -49,7 +50,8 @@ export function toSession(
     ...(title ? { title } : {}),
     ticket: ticketOf(status.git),
     folders: [status.cwd, ...status.addedDirs.filter((d) => d !== status.cwd)],
-    aliases
+    aliases,
+    ...(readOnly ? { readOnly } : {})
   }
 }
 
@@ -97,6 +99,8 @@ export interface CompanionHubDeps {
   tabTitle?: (tabId: TabId) => string | null
   /** Names the tab's session had before, newest first. */
   aliasesOf?: (tabId: TabId) => string[]
+  /** the tab's session started read-only */
+  readOnlyOf?: (tabId: TabId) => boolean
   /** Rename the tab's live session; false when it has none. */
   rename?: (tabId: TabId, name: string) => boolean
   /** Sessions, open or ended, matching what a device searched for. */
@@ -246,7 +250,8 @@ export class CompanionHub {
   private session(status: TabStatus): CompanionSession {
     const title = this.deps.tabTitle?.(status.tabId) ?? undefined
     const aliases = this.deps.aliasesOf?.(status.tabId) ?? []
-    return toSession(status, this.promptIds(status.tabId), title, aliases)
+    const readOnly = this.deps.readOnlyOf?.(status.tabId) ?? false
+    return toSession(status, this.promptIds(status.tabId), title, aliases, readOnly)
   }
 
   /**

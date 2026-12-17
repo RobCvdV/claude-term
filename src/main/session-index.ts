@@ -17,6 +17,8 @@ export interface SessionRecord {
   /** every folder it worked in, its own first */
   folders: string[]
   lastActive: number
+  /** started read-only, so it may share a folder with a writing session */
+  readOnly?: boolean
 }
 
 const MAX_RECORDS = 3000

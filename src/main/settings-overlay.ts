@@ -97,16 +97,18 @@ export async function setupClaudeLauncher(shell: string): Promise<Record<string,
         `  print -r -- "claude-term setup: $__cts"; eval "$__cts"; unset __cts\n` +
         `fi\n` +
         `if [[ -n "$CLAUDE_TERM_ATTACH" ]]; then\n` +
-        `  __cta="$CLAUDE_TERM_ATTACH"; unset CLAUDE_TERM_ATTACH CLAUDE_TERM_RESUME CLAUDE_TERM_PROMPT\n` +
+        `  __cta="$CLAUDE_TERM_ATTACH"; unset CLAUDE_TERM_ATTACH CLAUDE_TERM_RESUME CLAUDE_TERM_PROMPT CLAUDE_TERM_START\n` +
         `  "${realClaude}" attach "$__cta"; unset __cta\n` +
         `elif [[ -n "$CLAUDE_TERM_RESUME" ]]; then\n` +
         `  __ctr="$CLAUDE_TERM_RESUME"; __ctp="$CLAUDE_TERM_PROMPT"\n` +
-        `  unset CLAUDE_TERM_RESUME CLAUDE_TERM_PROMPT\n` +
+        `  unset CLAUDE_TERM_RESUME CLAUDE_TERM_PROMPT CLAUDE_TERM_START\n` +
         `  if [[ -n "$__ctp" ]]; then claude --resume "$__ctr" "$__ctp"; else claude --resume "$__ctr"; fi\n` +
         `  unset __ctr __ctp\n` +
         `elif [[ -n "$CLAUDE_TERM_PROMPT" ]]; then\n` +
-        `  __ctp="$CLAUDE_TERM_PROMPT"; unset CLAUDE_TERM_PROMPT\n` +
+        `  __ctp="$CLAUDE_TERM_PROMPT"; unset CLAUDE_TERM_PROMPT CLAUDE_TERM_START\n` +
         `  claude "$__ctp"; unset __ctp\n` +
+        `elif [[ -n "$CLAUDE_TERM_START" ]]; then\n` +
+        `  unset CLAUDE_TERM_START; claude\n` +
         `fi\n`
     )
     return { ZDOTDIR: zdotdir }
