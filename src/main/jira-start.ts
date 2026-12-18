@@ -50,6 +50,24 @@ export async function ticketBranch(
   }
 }
 
+/** `name` in `cwd` after a fetch: an existing local or origin branch, or the base for a new one. */
+export async function namedBranch(
+  cwd: string,
+  name: string
+): Promise<{ branch: string; exists: boolean; base: string | null }> {
+  await git(cwd, ['fetch', '--prune', 'origin'], 30_000).catch(() => {
+    // offline → work from the refs we have
+  })
+  const branch = name.replace(/^origin\//, '')
+  await git(cwd, ['check-ref-format', '--branch', branch])
+  const local = await refs(cwd, 'refs/heads')
+  const remote = await refs(cwd, 'refs/remotes/origin')
+  if (local.includes(branch) || remote.includes(`origin/${branch}`)) {
+    return { branch, exists: true, base: null }
+  }
+  return { branch, exists: false, base: await baseRef(cwd, remote) }
+}
+
 /**
  * "Start branch" on a to-do ticket: switch `cwd` to the ticket's branch
  * (creating it off the default branch when there is none), then put the ticket

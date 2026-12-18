@@ -55,6 +55,10 @@ function HowTo(): React.JSX.Element {
           Command palette — fuzzy-jump to a tab, resume an ended session (by name, ticket or
           folder), recall a recent branch (Enter copies its name), or run an action
         </Keys>
+        <Keys k="⌘K">
+          Type a branch or ticket → <i>New session in a worktree on …</i>: a new tab in a fresh
+          worktree of this repo (or <code>/ct-worktree</code> in a session)
+        </Keys>
         <Keys k="⌘E">
           Mission control window — every tab at a glance; opens or comes to the front, from any
           window
@@ -285,7 +289,12 @@ function Guide(): React.JSX.Element {
           <code>/ct-color</code>, <code>/ct-add-file</code>, <code>/ct-edit</code>,{' '}
           <code>/ct-switch</code>, <code>/ct-npm</code>, <code>/ct-remove-dir</code> — work in
           Claude Code too, with their completion, and <code>/ct-pickup</code> completes your tickets
-          by key or title and starts on one as Start Branch does. With Claudia paired,{' '}
+          by key or title and starts on one as Start Branch does.{' '}
+          <code>/ct-worktree &lt;branch|ticket&gt; [first prompt]</code> opens a new tab with a
+          session in a fresh worktree of this repo, under <code>.worktrees/</code> next to it: an
+          existing branch is checked out, a new one starts from the default branch, and a ticket
+          gets its branch and moves to Active. The tab shows that folder and branch from the start;
+          in a plain terminal tab, type the branch or ticket in ⌘K instead. With Claudia paired,{' '}
           <code>/ct-claudia-status</code> has her say where this session is at,{' '}
           <code>/ct-claudia-waiting</code> which sessions are waiting for you, and{' '}
           <code>/ct-claudia-board</code> what on the Work board needs you.{' '}

@@ -34,6 +34,10 @@ export interface ModCommandDeps {
   /** tickets to pick up, the likeliest first */
   tickets(tabId: TabId): Promise<{ key: string; summary: string; status: string }[]>
   pickup(tabId: TabId, key: string): Promise<StartTicketResult>
+  /** open a new tab in a worktree of this tab's repo; what happened */
+  worktree(tabId: TabId, target: string, prompt: string): Promise<{ ok: boolean; text: string }>
+  /** this tab's own repo's branches matching `query` */
+  branchNames(tabId: TabId, query: string): Promise<string[]>
   createFile(tabId: TabId, path: string): Promise<CreateDocResult | null>
   openInEditor(tabId: TabId, path: string): void
   switchBranch(
@@ -125,6 +129,11 @@ export const MOD_COMMANDS = [
     name: 'ct-pickup',
     description: 'Start on a Jira ticket: its branch, assigned to you in Active, and a first look',
     hint: '<ticket>'
+  },
+  {
+    name: 'ct-worktree',
+    description: 'New tab with a session in a fresh worktree of this repo, on a branch or ticket',
+    hint: '<branch|ticket> [first prompt]'
   }
 ] as const
 
@@ -199,6 +208,11 @@ export async function runModCommand(
       const jira = res.warnings.length ? ` — but Jira: ${res.warnings.join('; ')}` : ''
       return { text: `${res.created ? 'Created' : 'On'} ${res.branch}${jira}` }
     }
+    case 'ct-worktree': {
+      const m = /^(\S+)\s*([\s\S]*)$/.exec(arg)
+      if (!m) return { text: 'Usage: /ct-worktree <branch|ticket> [first prompt]' }
+      return { text: (await deps.worktree(tabId, m[1], m[2])).text }
+    }
     case 'ct-claudia-status':
     case 'ct-claudia-waiting':
     case 'ct-claudia-board': {
@@ -272,6 +286,19 @@ export async function completeModCommand(
         .filter((t) => t.key.toLowerCase().includes(q) || t.summary.toLowerCase().includes(q))
         .slice(0, MAX_TICKETS)
         .map((t) => ({ text: t.key, description: `${t.summary} · ${t.status}` }))
+    case 'ct-worktree': {
+      const [tickets, branches] = await Promise.all([
+        deps.tickets(tabId),
+        deps.branchNames(tabId, query)
+      ])
+      return [
+        ...tickets
+          .filter((t) => t.key.toLowerCase().includes(q) || t.summary.toLowerCase().includes(q))
+          .slice(0, MAX_TICKETS)
+          .map((t) => ({ text: t.key, description: `${t.summary} · ${t.status}` })),
+        ...branches.map((text) => ({ text }))
+      ]
+    }
     case 'ct-remove-dir':
       return deps
         .extraDirs(tabId)

@@ -92,6 +92,8 @@ export interface ClaudeTermApi {
   /** Sessions, open or ended, by name, earlier name, ticket or folder; best match first. */
   findSessions(query: string): Promise<SessionMatch[]>
   pickFolder(): Promise<string | null>
+  /** a new tab in a fresh worktree of this tab's repo, on a branch or ticket */
+  openWorktree(tabId: TabId, target: string): Promise<{ ok: boolean; text: string }>
   openExternal(url: string): Promise<void>
   /** reveal a folder in Finder */
   openFolder(dir: string): Promise<void>
@@ -369,6 +371,7 @@ const api: ClaudeTermApi = {
   renameSession: (tabId, name) => ipcRenderer.invoke('session:rename', tabId, name),
   findSessions: (query) => ipcRenderer.invoke('sessions:find', query),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  openWorktree: (tabId, target) => ipcRenderer.invoke('worktree:open', tabId, target),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   openFolder: (dir) => ipcRenderer.invoke('shell:openFolder', dir),
   folderContextMenu: (dir, tabId) => ipcRenderer.send('folder:contextMenu', dir, tabId),

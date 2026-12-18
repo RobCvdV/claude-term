@@ -16,6 +16,7 @@ import {
   removeWorktree,
   type CloneState
 } from './work-start'
+import { worktreeNote } from './work-start-data'
 
 export interface CardSessionDeps {
   item: (id: string) => WorkItem | undefined
@@ -30,11 +31,6 @@ export interface CardSessionDeps {
 }
 
 type Choice = { start: BoardStart; state: CloneState } | { worktreeOf: string }
-
-const worktreeNote = (setup: string | undefined): string =>
-  setup
-    ? `This is a fresh git worktree; \`${setup}\` ran in the terminal before this session started.`
-    : 'This is a fresh git worktree: dependencies are not installed and nothing is built yet.'
 
 function describe(item: WorkItem, start: BoardStart, state: CloneState): string {
   const what = start.branch ?? (item.ticket ? 'ticket branch' : 'current branch')

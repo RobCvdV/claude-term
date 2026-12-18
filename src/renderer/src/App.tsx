@@ -1036,6 +1036,11 @@ export default function App(): React.JSX.Element {
           actions={paletteActions}
           branches={recentBranches}
           onSelectTab={setActiveId}
+          onWorktree={
+            activeId && statuses[activeId]?.git
+              ? (target) => void window.claudeTerm.openWorktree(activeId, target)
+              : undefined
+          }
           findSessions={window.claudeTerm.findSessions}
           onResume={(s) => void openTab(s.folders[0], undefined, s.sessionId)}
           onClose={() => {

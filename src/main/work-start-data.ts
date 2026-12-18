@@ -2,6 +2,12 @@ import type { BoardStart, BranchHistoryEntry, WorkContext, WorkItem } from '../s
 import { branchTicket, jiraLabelsFor } from '../shared/jira-labels'
 import type { RepoRef } from '../shared/repo-links'
 
+/** Told to a session that starts in a new worktree. */
+export const worktreeNote = (setup: string | undefined): string =>
+  setup
+    ? `This is a fresh git worktree; \`${setup}\` ran in the terminal before this session started.`
+    : 'This is a fresh git worktree: dependencies are not installed and nothing is built yet.'
+
 /** A menu, not a directory listing. */
 const MAX_STARTS = 12
 
