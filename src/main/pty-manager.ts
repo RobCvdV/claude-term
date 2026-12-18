@@ -3,6 +3,7 @@ import { basename } from 'path'
 import type { TabId, TabLaunch } from '../shared/types'
 import { loginShellEnv, resolveClaudePath, resolveShell } from './shell-env'
 import { buildSettingsOverlay, setupClaudeLauncher } from './settings-overlay'
+import { ReviveQueue } from './revive-queue'
 
 /** Delay between the bracketed-paste close and the submitting \r, so the TUI
  *  ingests the paste as prompt text before Enter arrives. */
@@ -31,6 +32,9 @@ const REFUSAL_WATCH_MS = 30_000
 /** The refusal, whitespace-stripped: "Session <id> is currently running as a
  *  background agent (bg). Use `claude agents` to find and attach to it, …" */
 const BG_REFUSAL = 'iscurrentlyrunningasabackgroundagent'
+
+/** Gap between two restored sessions starting (see ReviveQueue). */
+const REVIVE_GAP_MS = 3000
 
 /**
  * Claude Code marks its own environment so a `claude` launched from within a
@@ -62,6 +66,12 @@ interface TabPty {
 
 export class PtyManager {
   private tabs = new Map<TabId, TabPty>()
+  private revives = new ReviveQueue(REVIVE_GAP_MS)
+  /** input and size for a queued revive, applied once its shell exists */
+  private held = new Map<TabId, Array<() => void>>()
+  private pendingSize = new Map<TabId, { cols: number; rows: number }>()
+  /** revives whose spawn is in flight; false once the tab was closed meanwhile */
+  private spawning = new Map<TabId, boolean>()
 
   constructor(
     private getServerInfo: () => { port: number; token: string },
@@ -103,8 +113,10 @@ export class PtyManager {
     const { port, token } = this.getServerInfo()
     const overlay = buildSettingsOverlay(port, tabId, token)
     const existing = this.tabs.get(tabId)
-    const cols = existing?.cols ?? 80
-    const rows = existing?.rows ?? 24
+    const pending = this.pendingSize.get(tabId)
+    this.pendingSize.delete(tabId)
+    const cols = existing?.cols ?? pending?.cols ?? 80
+    const rows = existing?.rows ?? pending?.rows ?? 24
     const isZsh = basename(shell).includes('zsh')
 
     const spawnEnv: { [key: string]: string } = {
@@ -252,9 +264,52 @@ export class PtyManager {
     await this.create(tabId, tab.cwd, start?.resume, undefined, start)
   }
 
+  /** Spawn a restored session through the revive queue instead of right away. */
+  queueRevive(tabId: TabId, spawn: () => Promise<void>): void {
+    this.revives.add(tabId, async () => {
+      this.spawning.set(tabId, true)
+      try {
+        await spawn()
+      } finally {
+        const alive = this.spawning.get(tabId)
+        this.spawning.delete(tabId)
+        const held = this.held.get(tabId) ?? []
+        this.held.delete(tabId)
+        const size = this.pendingSize.get(tabId)
+        this.pendingSize.delete(tabId)
+        if (!alive) this.kill(tabId)
+        else {
+          if (size) this.resize(tabId, size.cols, size.rows)
+          for (const apply of held) apply()
+        }
+      }
+    })
+  }
+
+  /** The tab was closed while its queued revive was spawning. */
+  closedDuringRevive(tabId: TabId): boolean {
+    return this.spawning.get(tabId) === false
+  }
+
+  /** Start a queued revive now (its tab was opened or written to). */
+  promote(tabId: TabId): void {
+    this.revives.promote(tabId)
+  }
+
+  /** Keep an action for a tab still waiting in the revive queue, and start it. */
+  private holdForRevive(tabId: TabId, apply: () => void): boolean {
+    if (!this.revives.has(tabId) && !this.spawning.get(tabId)) return false
+    const list = this.held.get(tabId) ?? []
+    list.push(apply)
+    this.held.set(tabId, list)
+    this.revives.promote(tabId)
+    return true
+  }
+
   write(tabId: TabId, data: string): void {
     const tab = this.tabs.get(tabId)
     if (tab && !tab.exited) tab.proc.write(data)
+    else if (!tab) this.holdForRevive(tabId, () => this.write(tabId, data))
   }
 
   /** Inject a (possibly multiline) prompt: bracketed paste, then submit. When
@@ -262,6 +317,8 @@ export class PtyManager {
    *  reading them into [Image #N] chips (see IMAGE_SUBMIT_* above). */
   injectPrompt(tabId: TabId, text: string, imageCount = 0): void {
     const tab = this.tabs.get(tabId)
+    if (!tab && text && this.holdForRevive(tabId, () => this.injectPrompt(tabId, text, imageCount)))
+      return
     if (!tab || tab.exited || !text) return
     // A leading "!" only enters bash mode as a real keystroke — inside a
     // bracketed paste it stays literal text and the line goes to Claude as a
@@ -291,7 +348,11 @@ export class PtyManager {
 
   resize(tabId: TabId, cols: number, rows: number): void {
     const tab = this.tabs.get(tabId)
-    if (!tab) return
+    if (!tab) {
+      if (this.revives.has(tabId) || this.spawning.get(tabId))
+        this.pendingSize.set(tabId, { cols, rows })
+      return
+    }
     tab.cols = cols
     tab.rows = rows
     if (!tab.exited) tab.proc.resize(cols, rows)
@@ -309,6 +370,10 @@ export class PtyManager {
   }
 
   kill(tabId: TabId): void {
+    if (this.spawning.has(tabId)) this.spawning.set(tabId, false)
+    this.revives.cancel(tabId)
+    this.held.delete(tabId)
+    this.pendingSize.delete(tabId)
     const tab = this.tabs.get(tabId)
     if (tab && !tab.exited) tab.proc.kill()
     this.tabs.delete(tabId)
@@ -319,6 +384,10 @@ export class PtyManager {
    *  process: the ThreadSafeFunction fires into the dying Node environment and
    *  the resulting napi throw terminates (SIGABRT). */
   disposeAll(timeoutMs = 1500): Promise<void> {
+    this.revives.clear()
+    this.held.clear()
+    this.pendingSize.clear()
+    for (const id of this.spawning.keys()) this.spawning.set(id, false)
     const pending: Promise<void>[] = []
     for (const [tabId, tab] of this.tabs) {
       if (!tab.exited) {

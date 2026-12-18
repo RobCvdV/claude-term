@@ -192,10 +192,10 @@ function makeWindow(bounds: WindowBounds | undefined): BrowserWindow {
   return win
 }
 
-/** The windows of the saved session; a dev cwd override opens just one tab there. */
+/** The windows of the saved session; a dev build or a dev cwd override opens just one fresh tab. */
 function openStartupWindows(saved: ReturnType<IpcHandles['loadSession']>): void {
   const cwd = process.env.CLAUDE_TERM_DEFAULT_CWD ?? null
-  const restore = cwd ? [] : windowsOf(saved).filter((w) => w.tabs.length > 0)
+  const restore = cwd || !app.isPackaged ? [] : windowsOf(saved).filter((w) => w.tabs.length > 0)
   if (restore.length === 0) {
     windows.create({ mode: 'fresh', cwd })
     return

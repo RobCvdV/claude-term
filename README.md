@@ -297,7 +297,8 @@ tokens are read from your login shell.
 
 - Tabs, windows, colours, titles, prompt drafts and history are saved. On launch every tab comes
   back and its Claude session is resumed in its own folder — background agents are re-attached,
-  not restarted.
+  not restarted. Sessions resume one at a time, a few seconds apart; the tab you open or type
+  in goes first. A dev build (`npm run dev`) starts with one fresh tab instead.
 - `/ct-awake 19:00` (or `2h`), or the status bar's keep-awake clock, keeps the Mac from
   idle-sleeping until then, also across a restart; `/ct-awake off` ends it. The clock also sets
   daily times that keep it awake by themselves. The display still can sleep, and closing the lid
