@@ -9,6 +9,8 @@ import type {
 import { bestScore } from '../palette-match'
 import { agoLabel, branchKey, rankBranches } from '../branch-recall'
 import { needsInput } from '../attention'
+import type { SessionMatch } from 'claude-term-protocol'
+import { ticketOf } from '../../../shared/session-ticket'
 
 export interface PaletteAction {
   id: string
@@ -27,6 +29,10 @@ interface Props {
   onSelectTab: (tabId: TabId) => void
   /** start a session in a new worktree of the active tab's repo; absent outside a repo */
   onWorktree?: (target: string) => void
+  /** sessions, open or ended, by name, earlier name, ticket or folder */
+  findSessions?: (query: string) => Promise<SessionMatch[]>
+  /** reopen an ended session in a new tab */
+  onResume?: (session: SessionMatch) => void
   onClose: () => void
 }
 
@@ -35,7 +41,7 @@ const REF_RE = /^[\w./-]+$/
 
 interface Item {
   key: string
-  kind: 'tab' | 'action' | 'branch'
+  kind: 'tab' | 'action' | 'branch' | 'session'
   label: string
   detail?: string
   shortcut?: string
@@ -64,6 +70,8 @@ export function CommandPalette({
   branches,
   onSelectTab,
   onWorktree,
+  findSessions,
+  onResume,
   onClose
 }: Props): React.JSX.Element {
   const [query, setQueryState] = useState('')
@@ -77,13 +85,31 @@ export function CommandPalette({
 
   useEffect(() => inputRef.current?.focus(), [])
 
+  // the session index is searched in main: ended sessions, and open ones by an earlier name
+  const [results, setResults] = useState<SessionMatch[]>([])
+  const found = useMemo(() => (query.trim() ? results : []), [query, results])
+  useEffect(() => {
+    if (!query.trim() || !findSessions) return
+    let stale = false
+    void findSessions(query).then((list) => {
+      if (!stale) setResults(list)
+    })
+    return () => {
+      stale = true
+    }
+  }, [query, findSessions])
+
   const items = useMemo((): Item[] => {
     const tabItems: (Item & { score: number })[] = []
     for (const tab of tabs) {
       const st = statuses[tab.tabId]
       const folder = st?.cwd?.split('/').filter(Boolean).pop() ?? ''
       const branch = st?.git?.branch ?? ''
-      const score = bestScore(query, [tab.title, folder, branch])
+      const ticket = ticketOf(st?.git)
+      const byIndex = found.some((m) => m.tabId === tab.tabId)
+      const score =
+        bestScore(query, [tab.title, folder, branch, ticket?.key ?? '', ticket?.title ?? '']) ??
+        (byIndex ? 0 : null)
       if (score === null) continue
       tabItems.push({
         key: `tab:${tab.tabId}`,
@@ -98,6 +124,22 @@ export function CommandPalette({
       })
     }
     tabItems.sort((a, b) => b.score - a.score)
+    const sessionItems: Item[] = found
+      .filter((m) => !m.tabId && onResume)
+      .map((m) => ({
+        key: `session:${m.sessionId}`,
+        kind: 'session',
+        label: m.name,
+        detail: [
+          m.ticket ? [m.ticket.key, m.ticket.title].filter(Boolean).join(' ') : m.branch,
+          m.folders[0]?.split('/').filter(Boolean).pop(),
+          agoLabel(m.lastActive)
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        shortcut: '⏎ resume',
+        run: () => onResume?.(m)
+      }))
     const actionItems: (Item & { score: number })[] = []
     for (const a of actions) {
       const score = bestScore(query, [a.label])
@@ -135,8 +177,8 @@ export function CommandPalette({
             }
           ]
         : []
-    return [...tabItems, ...branchItems, ...actionItems, ...worktreeItems]
-  }, [tabs, statuses, activeId, actions, branches, query, onSelectTab, onWorktree])
+    return [...tabItems, ...sessionItems, ...branchItems, ...actionItems, ...worktreeItems]
+  }, [tabs, statuses, activeId, actions, branches, query, onSelectTab, found, onResume, onWorktree])
 
   // the list can shrink under the highlight (e.g. a status change) — clamp it
   const sel = Math.min(selected, Math.max(0, items.length - 1))
@@ -157,7 +199,7 @@ export function CommandPalette({
           ref={inputRef}
           className="palette-input"
           value={query}
-          placeholder="Jump to tab, recall a branch, or run a command…"
+          placeholder="Jump to a tab or session, recall a branch, or run a command…"
           spellCheck={false}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -184,6 +226,8 @@ export function CommandPalette({
                 <span className={item.dot} />
               ) : item.kind === 'branch' ? (
                 <span className="palette-action-mark">⎇</span>
+              ) : item.kind === 'session' ? (
+                <span className="palette-action-mark">↻</span>
               ) : (
                 <span className="palette-action-mark">›</span>
               )}

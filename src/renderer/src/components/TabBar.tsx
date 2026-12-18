@@ -188,7 +188,7 @@ export function TabBar({
         const st = statuses[tab.tabId]
         // still-running work wins over the branch: it's why the tab isn't done
         const running = st?.activity === 'busy' ? '' : runningSummary(st)
-        const subtitle = running || tabSubtitle(tab.title, st)
+        const subtitle = running || tabSubtitle(st)
         const boxShadow = tabShadow(colors[tab.tabId], isActive)
         const isDragged = drag?.from === index
         const shift = !drag

@@ -154,7 +154,7 @@ export function commitStatuses(fullRepo: string, hash: string): Promise<unknown>
   return bitbucketGet(
     `/repositories/${fullRepo}/commit/${hash}/statuses`,
     new URLSearchParams({
-      pagelen: '20',
+      pagelen: '50',
       sort: '-updated_on',
       fields: 'values.state,values.name,values.url'
     })

@@ -37,6 +37,7 @@ interface Record {
   type?: string
   isSidechain?: boolean
   isMeta?: boolean
+  isCompactSummary?: boolean
   timestamp?: string
   message?: { content?: Block[] | string }
 }
@@ -70,9 +71,9 @@ export function parseTurns(text: string): ConvoTurn[] {
     }
     if (rec.type !== 'user' && rec.type !== 'assistant') continue
     const time = typeof rec.timestamp === 'string' ? rec.timestamp : null
-    // machine-injected text (hook output, system reminders, `/`-command echoes)
-    // is not something anyone said — it sits in the tool bucket
-    const machine = Boolean(rec.isMeta || rec.isSidechain)
+    // machine-injected text (hook output, system reminders, `/`-command echoes,
+    // the summary a compaction writes) is not something anyone said — it sits in the tool bucket
+    const machine = Boolean(rec.isMeta || rec.isSidechain || rec.isCompactSummary)
     const said: ConvoRole = rec.type === 'user' ? 'user' : 'claude'
     const content = rec.message?.content
     if (typeof content === 'string') {

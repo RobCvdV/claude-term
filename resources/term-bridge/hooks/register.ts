@@ -246,6 +246,30 @@ async function runAppCommand(
   }
 }
 
+const NAME_TOOL = 'SetSessionName'
+const NAME_TOOL_FULL = `mcp__term-bridge__${NAME_TOOL}`
+
+/** The session names its own work; claude-term hands the name to Claude Code. */
+async function registerNameTool($: Engine): Promise<void> {
+  if (!requests) return
+  try {
+    await $.tool.register({
+      name: NAME_TOOL,
+      description:
+        'Name this session after its work, as claude-term asks you to: 2 or 3 plain English words ' +
+        '(for example "Planning race"), no ticket key, branch or folder. Every app shows this name.',
+      inputSchema: {
+        type: 'object',
+        properties: { name: { type: 'string', description: '2 or 3 plain English words' } },
+        required: ['name']
+      },
+      isDeferred: false
+    })
+  } catch {
+    // an older Claude Code without tools for mods: sessions stay unnamed
+  }
+}
+
 export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
     const r = await next(e)
@@ -262,7 +286,18 @@ export const register: Register = (on) => {
     await report($, 'session.start')
     void probeLoop($, ++loopGen)
     void registerAppCommands($)
+    void registerNameTool($)
     return r
+  })
+
+  // naming the session changes nothing on disk: never worth a permission prompt
+  on('tool.check', { tool: NAME_TOOL_FULL }, () => ({ decision: 'allow' }) as never)
+
+  on('tool.call', { tool: NAME_TOOL_FULL }, async ($, e) => {
+    const arg = (e as unknown as { name?: unknown }).name
+    const name = typeof arg === 'string' ? arg : ''
+    const r = await call($, 'name', { name })
+    return { result: typeof r.text === 'string' ? r.text : 'claude-term did not answer' } as never
   })
 
   on('session.end', async ($, e, next) => {

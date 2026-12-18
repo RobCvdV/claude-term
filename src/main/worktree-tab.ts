@@ -55,7 +55,7 @@ export async function prepareWorktreeTab(
     const text = [first, prompt.trim()].filter(Boolean).join('\n\n')
     const launch: TabLaunch = text
       ? { prompt: `${text}\n\n${worktreeNote(setup)}`, setup }
-      : { start: true, setup }
+      : { claude: true, setup }
     return { ok: true, dir, branch: pick.branch, created: !pick.exists, launch, warnings }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }

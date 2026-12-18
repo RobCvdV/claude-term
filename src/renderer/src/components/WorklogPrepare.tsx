@@ -383,7 +383,16 @@ export function WorklogPrepare({
                   <span className="wl-project">{b.project}</span>
                 </span>
                 <span className="wl-actual-h">{fmtHours(b.hours)}</span>
-                <span className="wl-note">not loggable</span>
+                <span
+                  className="wl-note"
+                  title={
+                    b.work
+                      ? 'Work without a ticket: it counts in the day total, so it is split over the tickets'
+                      : 'A personal project: not part of the workday'
+                  }
+                >
+                  {b.work ? 'no ticket · split over the tickets' : 'not loggable'}
+                </span>
               </div>
             ))}
           </div>

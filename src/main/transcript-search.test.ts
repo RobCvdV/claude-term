@@ -105,10 +105,18 @@ describe('parseTurns', () => {
           isMeta: true,
           message: { role: 'user', content: 'caveat: local cmd' }
         }),
-        line({ type: 'assistant', isSidechain: true, message: { content: 'subagent reporting' } })
+        line({ type: 'assistant', isSidechain: true, message: { content: 'subagent reporting' } }),
+        line({
+          type: 'user',
+          isCompactSummary: true,
+          message: {
+            role: 'user',
+            content: 'This session is being continued from a previous conversation'
+          }
+        })
       ].join('\n')
     )
-    expect(turns.map((t) => t.role)).toEqual(['tool', 'tool'])
+    expect(turns.map((t) => t.role)).toEqual(['tool', 'tool', 'tool'])
   })
 
   it('skips records that are not conversation, and empty or broken lines', () => {

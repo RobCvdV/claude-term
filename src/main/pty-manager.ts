@@ -124,7 +124,7 @@ export class PtyManager {
     // the prompt travels in the env, so no shell quoting is involved
     if (prompt) spawnEnv.CLAUDE_TERM_PROMPT = prompt
     if (setup) spawnEnv.CLAUDE_TERM_SETUP = setup
-    if (launch?.start) spawnEnv.CLAUDE_TERM_START = '1'
+    if (launch?.claude && !prompt) spawnEnv.CLAUDE_TERM_START = '1'
 
     const proc = pty.spawn(shell, ['-il'], {
       name: 'xterm-256color',
@@ -158,7 +158,7 @@ export class PtyManager {
         ? `"${realClaude}" attach ${attach}`
         : resume
           ? `claude --resume ${resume}${arg}`
-          : prompt || launch?.start
+          : prompt || launch?.claude
             ? `claude${arg}`
             : ''
       const cmd = [setup && !attach ? 'eval "$CLAUDE_TERM_SETUP"' : '', run]
@@ -237,8 +237,8 @@ export class PtyManager {
     if (current && !current.exited) current.proc.write(`"${realClaude}" attach ${jobId}\r`)
   }
 
-  /** Follow the tab's home folder when it re-homes onto its session's launch
-   *  dir (see StatusServer.adoptSessionHome), so a respawn lands there. */
+  /** Follow the tab's home folder when it moves (see StatusServer.moveHome),
+   *  so a respawn lands there. */
   setCwd(tabId: TabId, cwd: string): void {
     const tab = this.tabs.get(tabId)
     if (tab) tab.cwd = cwd

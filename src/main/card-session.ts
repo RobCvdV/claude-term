@@ -26,6 +26,8 @@ export interface CardSessionDeps {
   status: StatusServer
   /** the board re-sweeps, so a new worktree shows up as a clone */
   refresh: () => void
+  /** why another session's folder can't take one more, or null */
+  heldBy?: (folder: string) => string | null
 }
 
 type Choice = { start: BoardStart; state: CloneState } | { worktreeOf: string }
@@ -153,6 +155,9 @@ export async function startFromCard(
     return { ok: true }
   }
 
+  // an assistant can't answer the clash dialog a new tab would show
+  const held = pick === 'auto' && state.kind !== 'takeover' ? deps.heldBy?.(start.root) : null
+  if (held) return { ok: false, error: held }
   const res = await prepareStart(item, start, snaps, [note, extra].filter(Boolean).join('\n\n'))
   if (!res.ok) return res
   const launch = { prompt: res.prompt || undefined, setup }

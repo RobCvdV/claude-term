@@ -41,7 +41,7 @@ export class CheckpointStore {
   /**
    * The point taken closest to `atMs` — how a turn from the transcript finds its
    * checkpoint. Matched on time rather than by counting back, because the two
-   * lists can drift: a prompt the app injects (a `/rename`, a branch-switch FYI)
+   * lists can drift: a prompt the app injects (a branch-switch FYI)
    * takes a checkpoint without leaving a user message behind, and turns from
    * before this app run have no checkpoint at all. Nothing within the tolerance
    * means that turn cannot be undone, and the UI says so.

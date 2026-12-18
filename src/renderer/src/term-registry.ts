@@ -176,7 +176,9 @@ export function createTerm(tabId: TabId, size?: { cols: number; rows: number }):
   })
   term.parser.registerOscHandler(7, (data) => {
     const cwd = cwdFromOsc7(data)
-    if (cwd) cwdHandler(tabId, cwd)
+    if (!cwd) return true
+    cwdHandler(tabId, cwd)
+    window.claudeTerm.reportShellCwd(tabId, cwd)
     return true
   })
 

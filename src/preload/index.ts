@@ -62,6 +62,7 @@ import type {
   WindowBoot
 } from '../shared/types'
 import type { FolderChip } from '../shared/status-folders'
+import type { SessionMatch } from 'claude-term-protocol'
 
 export interface ClaudeTermApi {
   /** the OS this is running on ('darwin', 'win32', 'linux') — for wording that
@@ -75,13 +76,21 @@ export interface ClaudeTermApi {
     addedDirs?: string[],
     removedDirs?: string[],
     /** a setup command, then claude with this first prompt (with `resume`: sent to the resumed one) */
-    launch?: TabLaunch
-  ): Promise<TabInfo>
+    launch?: TabLaunch,
+    /** `restore`: a saved tab comes back as it was, never asked about */
+    opts?: { restore?: boolean }
+  ): Promise<TabInfo | null>
   closeTab(tabId: TabId): Promise<void>
+  /** ask again what a session blocked by another one's folder should do */
+  offerFolderClash(tabId: TabId): void
   /** Drop every tab main still holds for this window. A renderer calls it as it
    *  loads: anything registered belongs to a previous load, its PTY still running. */
   resetTabs(): Promise<void>
   restartTab(tabId: TabId): Promise<void>
+  /** Rename the tab's live Claude session; false when it has none. */
+  renameSession(tabId: TabId, name: string): Promise<boolean>
+  /** Sessions, open or ended, by name, earlier name, ticket or folder; best match first. */
+  findSessions(query: string): Promise<SessionMatch[]>
   pickFolder(): Promise<string | null>
   /** a new tab in a fresh worktree of this tab's repo, on a branch or ticket */
   openWorktree(tabId: TabId, target: string): Promise<{ ok: boolean; text: string }>
@@ -152,6 +161,8 @@ export interface ClaudeTermApi {
   logFocus(tabId: TabId, target: string): void
   /** the tab's shell started a command, or (null) is back at its prompt */
   reportShellCommand(tabId: TabId, command: string | null): void
+  /** the folder the tab's shell is in (OSC 7) */
+  reportShellCwd(tabId: TabId, cwd: string): void
   /** an Esc on its way to the session, for ui-bridge.log */
   logKey(tabId: TabId, key: string, from: 'box' | 'terminal'): void
   companionOffer(): Promise<PairingInfo>
@@ -351,11 +362,14 @@ function subscribe<Args extends unknown[]>(
 const api: ClaudeTermApi = {
   platform: process.platform,
   boot: () => ipcRenderer.invoke('window:boot'),
-  createTab: (cwd, resume, addedDirs, removedDirs, launch) =>
-    ipcRenderer.invoke('tab:create', cwd, resume, addedDirs, removedDirs, launch),
+  createTab: (cwd, resume, addedDirs, removedDirs, launch, opts) =>
+    ipcRenderer.invoke('tab:create', cwd, resume, addedDirs, removedDirs, launch, opts),
   closeTab: (tabId) => ipcRenderer.invoke('tab:close', tabId),
+  offerFolderClash: (tabId) => ipcRenderer.send('clash:offer', tabId),
   resetTabs: () => ipcRenderer.invoke('tab:reset'),
   restartTab: (tabId) => ipcRenderer.invoke('tab:restart', tabId),
+  renameSession: (tabId, name) => ipcRenderer.invoke('session:rename', tabId, name),
+  findSessions: (query) => ipcRenderer.invoke('sessions:find', query),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   openWorktree: (tabId, target) => ipcRenderer.invoke('worktree:open', tabId, target),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
@@ -393,6 +407,7 @@ const api: ClaudeTermApi = {
     ipcRenderer.send('screen:reply', requestId, rows),
   logFocus: (tabId, target) => ipcRenderer.send('ui:focusLog', tabId, target),
   reportShellCommand: (tabId, command) => ipcRenderer.send('tab:shellCommand', tabId, command),
+  reportShellCwd: (tabId, cwd) => ipcRenderer.send('tab:shellCwd', tabId, cwd),
   logKey: (tabId, key, from) => ipcRenderer.send('ui:keyLog', tabId, key, from),
   companionOffer: () => ipcRenderer.invoke('companion:offer'),
   companionCancelOffer: () => ipcRenderer.invoke('companion:cancelOffer'),

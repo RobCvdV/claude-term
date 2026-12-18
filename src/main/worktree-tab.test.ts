@@ -49,7 +49,7 @@ describe('prepareWorktreeTab', () => {
       dir: join(dir, '.worktrees', 'app', 'feature-new'),
       branch: 'feature/new',
       created: true,
-      launch: { start: true, setup: 'npm ci' },
+      launch: { claude: true, setup: 'npm ci' },
       warnings: []
     })
     if (!res.ok) return

@@ -824,7 +824,7 @@ export function StatusBar({ status, color, onOpenDocs }: Props): React.JSX.Eleme
   const settings = useAppSettings()
   const payload = status?.payload
   const git = status?.git
-  // The tab's folder is where it was created (status.cwd — never re-homed).
+  // The tab's home folder (status.cwd — never moved by the session itself).
   // Every other place the session works in — a /cd move, added dirs — folds
   // into the "(+N)" dropdown (see status-folders).
   const cwd = status?.cwd
@@ -992,6 +992,23 @@ export function StatusBar({ status, color, onOpenDocs }: Props): React.JSX.Eleme
           title={`${git.ticket.key} — ${git.ticket.status}\n${git.ticket.summary}${git.ticket.assignee ? `\n${git.ticket.assignee}` : ''}`}
         >
           ●
+        </span>
+      )}
+      {status?.claudeActive && status.folderClash && tabId && (
+        <button
+          className="stat-link tone-orange"
+          onClick={() => window.claudeTerm.offerFolderClash(tabId)}
+          title={`“${status.folderClash.name}” already writes in ${status.folderClash.folder}: this session's prompts wait. Click to choose.`}
+        >
+          ⚠ folder in use
+        </button>
+      )}
+      {status?.claudeActive && status.readOnly && (
+        <span
+          className="dim"
+          title="Read-only beside a session that writes in this folder: Manual mode only, and every file edit asks you. Shell commands you allowed still run."
+        >
+          read-only
         </span>
       )}
       {git && (

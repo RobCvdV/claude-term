@@ -52,8 +52,8 @@ function HowTo(): React.JSX.Element {
       <section>
         <h3>Getting around</h3>
         <Keys k="⌘K">
-          Command palette — fuzzy-jump to a tab, recall a recent branch (Enter copies its name), or
-          run an action
+          Command palette — fuzzy-jump to a tab, resume an ended session (by name, ticket or
+          folder), recall a recent branch (Enter copies its name), or run an action
         </Keys>
         <Keys k="⌘K">
           Type a branch or ticket → <i>New session in a worktree on …</i>: a new tab in a fresh
@@ -215,6 +215,31 @@ function Guide(): React.JSX.Element {
         </p>
       </section>
       <section>
+        <h3>Session names</h3>
+        <p>
+          Every session has one name, held by Claude Code, so the tab, Claude Code, claude.ai, the
+          phone and Claudia all say the same thing. The session picks 2–3 words for its work at its
+          first prompt, when it picks up a ticket or changes branch, and when the work clearly
+          changes; the ticket (else the branch) shows under it. Rename it from the tab&apos;s
+          right-click menu or with <code>/rename</code>: your name stays until new work starts.
+        </p>
+      </section>
+      <section>
+        <h3>One writing session per folder</h3>
+        <p>
+          A session that starts where another one already writes waits: a dialog offers to go to
+          that session&apos;s tab, to move the new one into a fresh worktree, or to start it
+          read-only. A folder added with <code>/add-dir</code> that another session writes in waits
+          too, until you use it read-only or drop it again with <code>/ct-remove-dir</code>. Until
+          you choose, the session&apos;s prompts are held and the status bar shows{' '}
+          <b>⚠ folder in use</b>; click it to choose. A read-only session runs in Manual mode only
+          (a prompt in another mode is held) and every file edit asks you; shell commands you
+          allowed still run. Folders a project&apos;s settings add to every session, and worktrees
+          nested inside a repo, don&apos;t count. Claudia and the phone are told which session holds
+          the folder instead of a dialog.
+        </p>
+      </section>
+      <section>
         <h3>Several windows</h3>
         <p>
           ⌘N opens another terminal window. A tab moves with its session still running — ⇧⌘N to a
@@ -237,13 +262,14 @@ function Guide(): React.JSX.Element {
           popups for <code>/</code> commands (Claude&apos;s own, your plugins, and app-local ones)
           and <code>@</code> file mentions fed by the project&apos;s git files. App commands run
           inside the app — <code>/ct-color orange</code> tints the tab, <code>/ct-switch</code>{' '}
-          completes local branches and renames the session to match, <code>/ct-npm</code> lists the
-          project&apos;s npm scripts (root + one folder deep) — Enter runs one, Tab fills{' '}
-          <code>!npm run …</code> to add params — <code>/ct-add-file</code> completes folders and
-          creates the file you name at the end (<code>/ct-add-file docs/plan.md</code>, any
-          extension or none; folders in the path that don&apos;t exist yet are created once you
-          confirm), opening it in the docs editor. <code>/ct-edit</code> opens any file there, also
-          outside the project (<code>/ct-edit ~/.zshrc</code>, <code>file:line</code>
+          completes local branches (the session names its new work at the next prompt),{' '}
+          <code>/ct-npm</code> lists the project&apos;s npm scripts (root + one folder deep) — Enter
+          runs one, Tab fills <code>!npm run …</code> to add params — <code>/ct-add-file</code>{' '}
+          completes folders and creates the file you name at the end (
+          <code>/ct-add-file docs/plan.md</code>, any extension or none; folders in the path that
+          don&apos;t exist yet are created once you confirm), opening it in the docs editor.{' '}
+          <code>/ct-edit</code> opens any file there, also outside the project (
+          <code>/ct-edit ~/.zshrc</code>, <code>file:line</code>
           lands on that line); it warns when a file isn&apos;t text, sends a <code>.log</code> to
           Loggy (<code>--editor</code> keeps it here), and leaves files over 20 MB to Loggy. All
           three reach the tab&apos;s added folders too: <code>/ct-switch</code> and{' '}
@@ -411,13 +437,16 @@ function Guide(): React.JSX.Element {
       <section>
         <h3>Activity hours → Jira</h3>
         <p>
-          A global hook logs engaged time per ticket while you work (idle gaps capped). The 🕐 view
-          aggregates it per day and per MTX ticket; connect a Jira API token once and book the
-          suggested worklogs straight from the panel — already-booked entries show a ✓. The
-          suggested day total is the workday itself: only work checkouts count, short breaks are
-          included, and parallel sessions count once. Booking a day <b>settles</b> it up to its last
-          activity, whatever you booked it as, so 12h of tracked time booked as 8h leaves nothing to
-          book — only work done after that window comes back as unbooked.
+          A global hook logs engaged time per ticket while you work (idle gaps capped). Time goes to
+          the ticket the work was for: the branch of the repo a tool touched, a ticket a Jira, PR or
+          git call named (a lookup only for that turn), or the session&apos;s ticket in the
+          ai-commander tracker; subagents count on their own. The 🕐 view aggregates it per day and
+          per MTX ticket; connect a Jira API token once and book the suggested worklogs straight
+          from the panel — already-booked entries show a ✓. The suggested day total is the workday
+          itself: only work checkouts count, short breaks are included, and parallel sessions count
+          once. Booking a day <b>settles</b> it up to its last activity, whatever you booked it as,
+          so 12h of tracked time booked as 8h leaves nothing to book — only work done after that
+          window comes back as unbooked.
         </p>
       </section>
       <section>

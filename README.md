@@ -48,8 +48,16 @@ You need the `claude` CLI on your `PATH`.
 ### Tabs and windows
 
 - `⌘T` opens a terminal in your home folder, `⌘O` in a folder you pick.
-- A tab is named after its folder: the shell's current one (follows `cd`, zsh only), or the
-  session's folder while `claude` runs. Rename it from its right-click menu, tint it with `/ct-color`.
+- A tab shows its session's name: 2–3 words the session picks for its work when it starts, picks
+  up a ticket or changes branch, with the ticket (else the branch) underneath. The same name shows
+  in Claude Code, claude.ai, the phone and Claudia. Rename it from the tab's right-click menu or
+  with `/rename`; your name stays until new work starts. A plain terminal is named after its folder.
+  Tint a tab with `/ct-color`.
+- One writing session per folder: a session that starts where another one writes waits until you
+  go to that tab, move it into a new worktree, or start it read-only; an `/add-dir`'d folder another
+  session writes in waits until you use it read-only or drop it (`/ct-remove-dir`). The status bar's
+  **⚠ folder in use** asks again. A read-only session runs in Manual mode only and every file edit
+  asks you; shell commands you allowed still run.
 - The dot on a tab shows its state:
 
   | Dot          | Meaning                                                                              |
@@ -83,7 +91,7 @@ Settings (or ⌘K → **Use the prompt box**) for an editor under the terminal:
   | Command          | What it does                                                                    |
   | ---------------- | ------------------------------------------------------------------------------- |
   | `/ct-color`      | tint the tab (`/ct-color orange`)                                               |
-  | `/ct-switch`     | switch to a local branch and rename the session to match                        |
+  | `/ct-switch`     | switch to a local branch; the session names its new work at the next prompt     |
   | `/ct-npm`        | list the project's npm scripts; `Enter` runs one, `Tab` lets you add args       |
   | `/ct-add-file`   | create a file (`/ct-add-file docs/plan.md`) and open it in the file window      |
   | `/ct-edit`       | open any file in the file window (`/ct-edit ~/.zshrc`); a `.log` opens in Loggy |
@@ -262,7 +270,8 @@ One window per tab for everything the project has to read and edit.
 
 ### Branches, tickets and the palette
 
-`⌘K` jumps to a tab (by title, folder or branch), runs an app action, or **recalls a branch** you
+`⌘K` jumps to a tab (by name, folder, branch or ticket), **resumes an ended session** in a new tab
+(by its name, an earlier name, its ticket or a folder), runs an app action, or **recalls a branch** you
 worked on: every branch seen in any tab is remembered, and a repo's `git reflog` is mined the
 first time it shows up — so typing `MTX-10302` finds a branch from weeks ago. `Enter` copies its
 name. The last row, **New session in a worktree on …**, does what `/ct-worktree` does for the
@@ -271,7 +280,10 @@ active tab's repo, also from a plain terminal tab.
 ### Activity hours → Jira
 
 The 🕐 view (tab bar, top right) shows engaged time per day and per MTX ticket, logged by a hook
-while you work. Connect a Jira API token once and book the suggested worklogs from the panel.
+while you work. Time goes to the ticket the work was for: the branch of the repo a tool touched, a
+ticket a Jira, PR or git call named (a lookup only for that turn), or the session's ticket in the
+ai-commander tracker. Subagents count on their own. Connect a Jira API token once and book the
+suggested worklogs from the panel.
 
 ### Settings and notifications
 

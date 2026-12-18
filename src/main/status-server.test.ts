@@ -228,6 +228,48 @@ describe('StatusServer', () => {
       expect(server.getCwd(tabId)).toBe(project)
     })
 
+    // A plain terminal is wherever its shell has cd'd to: its branch, file
+    // window, restart and restore used to stay on the folder it opened in.
+    it("follows a plain terminal's shell", () => {
+      const opened = real()
+      const moved = real()
+      const server = new StatusServer()
+      const homes: string[] = []
+      server.onHomeChanged = (_id, cwd) => homes.push(cwd)
+      server.registerTab('tab-1', opened)
+      server.followShell('tab-1', moved)
+      expect(server.snapshot('tab-1')?.cwd).toBe(moved)
+      expect(homes).toEqual([moved])
+    })
+
+    it('ignores the shell while a session runs, and follows it again after', () => {
+      const project = real()
+      const moved = real()
+      const { server, tabId } = withTab(real())
+      statusline(server, tabId, { session_id: 'sess-1', workspace: { project_dir: project } })
+      server.followShell(tabId, moved)
+      expect(server.getCwd(tabId)).toBe(project)
+      hook(server, tabId, 'SessionEnd')
+      server.followShell(tabId, moved)
+      expect(server.getCwd(tabId)).toBe(moved)
+    })
+
+    it('never follows the shell of a revived conversation', () => {
+      const home = real()
+      const server = new StatusServer()
+      server.registerTab('tab-1', home, [], false)
+      server.followShell('tab-1', real())
+      expect(server.getCwd('tab-1')).toBe(home)
+    })
+
+    it('ignores a shell folder that does not exist', () => {
+      const opened = real()
+      const server = new StatusServer()
+      server.registerTab('tab-1', opened)
+      server.followShell('tab-1', '/nope/gone')
+      expect(server.getCwd('tab-1')).toBe(opened)
+    })
+
     // The restore invariant (PR #33/#35): a revived conversation is registered
     // in its own home and nothing a payload says may drag it elsewhere.
     it('never re-homes a revived conversation', () => {
