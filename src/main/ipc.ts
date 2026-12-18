@@ -526,6 +526,7 @@ export function createServices(windows: TerminalWindows): AppServices {
   ipcMain.on('tab:shellCommand', (_e, tabId: TabId, command: string | null) =>
     status.setShellCommand(tabId, command)
   )
+  ipcMain.on('tab:shellCwd', (_e, tabId: TabId, cwd: string) => status.followShell(tabId, cwd))
   ipcMain.on('ui:focusLog', (_e, tabId: TabId, target: string) =>
     logUiBridge(tabId, 'focus', { target })
   )
