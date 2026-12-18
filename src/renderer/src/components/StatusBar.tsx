@@ -824,7 +824,7 @@ export function StatusBar({ status, color, onOpenDocs }: Props): React.JSX.Eleme
   const settings = useAppSettings()
   const payload = status?.payload
   const git = status?.git
-  // The tab's folder is where it was created (status.cwd — never re-homed).
+  // The tab's home folder (status.cwd — never moved by the session itself).
   // Every other place the session works in — a /cd move, added dirs — folds
   // into the "(+N)" dropdown (see status-folders).
   const cwd = status?.cwd

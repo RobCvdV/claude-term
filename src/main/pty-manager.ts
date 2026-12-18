@@ -237,8 +237,8 @@ export class PtyManager {
     if (current && !current.exited) current.proc.write(`"${realClaude}" attach ${jobId}\r`)
   }
 
-  /** Follow the tab's home folder when it re-homes onto its session's launch
-   *  dir (see StatusServer.adoptSessionHome), so a respawn lands there. */
+  /** Follow the tab's home folder when it moves (see StatusServer.moveHome),
+   *  so a respawn lands there. */
   setCwd(tabId: TabId, cwd: string): void {
     const tab = this.tabs.get(tabId)
     if (tab) tab.cwd = cwd

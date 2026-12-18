@@ -675,17 +675,35 @@ export class StatusServer {
    * re-armed only when the tab becomes a plain terminal again. A revived
    * conversation is registered with the flag already down: its home is the
    * folder we resumed it in and nothing a payload says may move it.
-   *
-   * The tab's seeded added dirs came from the old folder's settings, so they
-   * are re-read from the new one — keeping any runtime `/add-dir` the tab
-   * already observed, which belongs to the session rather than to a folder.
    */
   private adoptSessionHome(tabId: TabId, tab: TabState, payload: StatuslinePayload): void {
     if (!tab.homeUnclaimed) return
     const dir = payload.workspace?.project_dir
     if (!dir || !existsSync(dir)) return
     tab.homeUnclaimed = false
-    if (dir === tab.cwd) return
+    this.moveHome(tabId, tab, dir)
+  }
+
+  /**
+   * The tab's shell reported its folder (OSC 7). A plain terminal is wherever
+   * its shell is, so the branch, file window, restart and restore follow it;
+   * a claimed home stays put.
+   */
+  followShell(tabId: TabId, dir: string): void {
+    const tab = this.tabs.get(tabId)
+    if (!tab || this.frozen || !tab.homeUnclaimed || tab.status.claudeActive) return
+    if (!existsSync(dir) || !this.moveHome(tabId, tab, dir)) return
+    this.onUpdate(tab.status)
+    void this.refreshGit(tabId)
+  }
+
+  /**
+   * Point the tab at `dir`; false when it is already there. The seeded added
+   * dirs came from the old folder's settings, so they are re-read — keeping
+   * any runtime `/add-dir`, which belongs to the session rather than a folder.
+   */
+  private moveHome(tabId: TabId, tab: TabState, dir: string): boolean {
+    if (dir === tab.cwd) return false
     const staleSeed = settingsAddedDirs(tab.cwd)
     tab.cwd = dir
     tab.status.cwd = dir
@@ -696,6 +714,7 @@ export class StatusServer {
       .filter(existsSync)
     tab.gitFetchedAt = 0 // the branch/PR data belongs to the old folder
     this.onHomeChanged(tabId, dir)
+    return true
   }
 
   // Hooks drive only the activity state (busy/idle/needs-attention) and the
@@ -856,9 +875,11 @@ export class StatusServer {
     const now = Date.now()
     if (now - tab.gitFetchedAt < GIT_CACHE_MS) return
     tab.gitFetchedAt = now
-    const git = await gitInfo(tab.cwd)
+    const cwd = tab.cwd
+    const git = await gitInfo(cwd)
     const current = this.tabs.get(tabId)
-    if (!current) return
+    // the tab moved on while this ran: the next refresh reads the new folder
+    if (!current || current.cwd !== cwd) return
     const extras = await extraRepoStatuses(current.status, git)
     // recency feed for the ⌘K recent-branches list; before the change check so
     // an unchanged checkout still counts as "worked on today"
