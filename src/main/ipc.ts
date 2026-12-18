@@ -572,6 +572,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     // PtyManager.stopRefusalWatch).
     if (tabStatus.payload) {
       ptys.stopRefusalWatch(tabStatus.tabId)
+      ptys.sessionReady(tabStatus.tabId)
       rate.record(tabStatus.payload)
     }
     windows.sendForTab(tabStatus.tabId, 'status:update', tabStatus)
