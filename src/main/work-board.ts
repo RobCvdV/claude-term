@@ -28,6 +28,7 @@ import {
   type SourcePr
 } from './work-board-data'
 import { startsFor, type LocalRepo } from './work-start-data'
+import { commanderPrs, commanderTickets, type CommanderBoard } from './commander-board-data'
 import { lastSessionOn, listWorktrees, localRepos, planStart } from './work-start'
 
 const POLL_MS = 5 * 60_000
@@ -66,6 +67,8 @@ export class WorkBoard {
   private plans = new Map<string, StartPlan | null>()
   /** `root\nbranch` → a conversation to resume there; cleared each sweep */
   private resumable = new Map<string, boolean>()
+  /** a fresh sweep asked for while another ran */
+  private freshAfter: Promise<void> | null = null
   private planning: Promise<void> | null = null
   private planAgain = false
 
@@ -81,6 +84,8 @@ export class WorkBoard {
       onChange: (state: WorkBoardState) => void
       /** fresh results of a sweep */
       onSwept: (items: WorkBoardState['items']) => void
+      /** AI Commander's local board; null when it isn't running */
+      commander: (fresh: boolean) => Promise<CommanderBoard | null>
     }
   ) {}
 
@@ -96,8 +101,9 @@ export class WorkBoard {
     return this.state
   }
 
+  /** After a move or a merge too: every source is asked again, past its caches. */
   refresh(): void {
-    void this.sweep()
+    void this.sweep(true)
   }
 
   /** The board as of at most `maxAgeMs` ago, sweeping first when it is older. */
@@ -170,30 +176,46 @@ export class WorkBoard {
     )
   }
 
-  /** One sweep at a time; a caller during one waits for it. */
-  private sweep(): Promise<void> {
-    this.sweepRun ??= this.sweepOnce().finally(() => (this.sweepRun = null))
-    return this.sweepRun
+  /** One sweep at a time; a caller during one waits for it, a fresh one for the next. */
+  private sweep(fresh = false): Promise<void> {
+    if (!this.sweepRun) {
+      this.sweepRun = this.sweepOnce(fresh).finally(() => (this.sweepRun = null))
+      return this.sweepRun
+    }
+    if (!fresh) return this.sweepRun
+    this.freshAfter ??= this.sweepRun.then(() => {
+      this.freshAfter = null
+      return this.sweep(true)
+    })
+    return this.freshAfter
   }
 
-  private async sweepOnce(): Promise<void> {
+  private async sweepOnce(fresh: boolean): Promise<void> {
     this.publish({ sweeping: true })
     const contexts = this.deps.contexts()
     const errors: string[] = []
-    const attempt = async <T>(label: string, run: () => Promise<T>): Promise<T | null> => {
+    const settle = async <T>(
+      run: () => Promise<T>
+    ): Promise<{ value: T | null; error: string | null }> => {
       try {
-        return await run()
+        return { value: await run(), error: null }
       } catch (e) {
-        errors.push(`${label}: ${e instanceof Error ? e.message : String(e)}`)
-        return null
+        return { value: null, error: e instanceof Error ? e.message : String(e) }
       }
     }
+    const attempt = async <T>(label: string, run: () => Promise<T>): Promise<T | null> => {
+      const { value, error } = await settle(run)
+      if (error) errors.push(`${label}: ${error}`)
+      return value
+    }
     const workspaces = [...new Set(contexts.flatMap((c) => c.bitbucketWorkspaces))]
-    const [tickets, bitbucket, github, repos] = await Promise.all([
-      contexts.some((c) => c.jira)
-        ? attempt('Jira', async () => mapMyJiraIssues(await fetchMyIssues()))
-        : [],
-      workspaces.length ? attempt('Bitbucket', () => this.bitbucketPrs(workspaces)) : [],
+    const jiraOn = contexts.some((c) => c.jira)
+    const [commander, jira, bitbucket, github, repos] = await Promise.all([
+      jiraOn || workspaces.length ? this.deps.commander(fresh) : null,
+      jiraOn
+        ? settle(async () => mapMyJiraIssues(await fetchMyIssues()))
+        : { value: [], error: null },
+      workspaces.length ? settle(() => this.bitbucketPrs(workspaces)) : { value: [], error: null },
       contexts.some((c) => c.github)
         ? attempt('GitHub', async () => {
             const out = await gh(
@@ -207,22 +229,41 @@ export class WorkBoard {
       localRepos(this.seedRoots())
     ])
     this.repos = repos
+    // AI Commander's board decides which tickets and their status; Jira only adds type and labels
+    let tickets = jira.value
+    let ticketsFrom: WorkBoardState['ticketsFrom'] = jiraOn ? 'jira' : null
+    if (jiraOn && commander) {
+      tickets = commanderTickets(commander, jira.value)
+      ticketsFrom = 'ai-commander'
+    } else if (jira.error) errors.push(`Jira: ${jira.error}`)
+    let prs = bitbucket.value
+    if (bitbucket.error) {
+      if (commander) {
+        prs = commanderPrs(commander).filter((p) => workspaces.includes(p.owner))
+      } else errors.push(`Bitbucket: ${bitbucket.error}`)
+    }
     this.sources = {
       tickets: tickets ?? this.sources.tickets,
-      bitbucket: bitbucket ?? this.sources.bitbucket,
+      bitbucket: prs ?? this.sources.bitbucket,
       github: github ?? this.sources.github
     }
     const mine = new Set(this.sources.tickets.map((t) => t.key))
     const orphans = [...this.sources.bitbucket, ...this.sources.github.prs]
       .map((p) => branchTicket(p.pr.branch))
       .filter((k): k is string => !!k && !mine.has(k))
-    if (orphans.length && contexts.some((c) => c.jira)) {
+    if (orphans.length && jira.value) {
       const others = await attempt('Jira assignees', () => ticketsNotMine([...new Set(orphans)]))
       if (others) this.handedOff = others
     }
     await this.learnStatusSince(this.sources.tickets)
     this.resumable.clear()
-    this.publish({ items: this.join(), errors, sweptAt: Date.now(), sweeping: false })
+    this.publish({
+      items: this.join(),
+      errors,
+      ticketsFrom,
+      sweptAt: Date.now(),
+      sweeping: false
+    })
     this.deps.onSwept(this.state.items)
     this.replan()
   }

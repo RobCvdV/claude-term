@@ -382,17 +382,19 @@ function Guide(): React.JSX.Element {
           <b>⇧⌘E</b> from any window (also Mission control&apos;s header or the ⌘K palette) opens it
           or brings it to the front: your open Jira tickets, PRs, reviews and GitHub issues with
           their builds, in lanes by whose move it is, with a tab per context (MendriX, Personal).
-          Lane and kind toggles are remembered, and PRs whose ticket you handed to someone else stay
-          hidden unless <b>Handed off</b> is on; <b>/</b> focuses the filter and <b>Esc</b> clears
-          it; the arrows (or <b>j k h l</b>) pick a card for the keys in the cheat sheet, and the
-          lanes sort newest or most urgent first. A card with an open session shows it — click to go
-          there. <b>merge</b> on an approved, green PR merges it after a confirmation and offers to
-          move the ticket to Deploy; <b>→ Peer review</b> / <b>→ Deploy</b> fix a ticket that lags
-          its PRs, and ⚠ flags an unmerged PR whose ticket already moved on. <b>▶ session</b> puts a
-          local clone on the card&apos;s branch and resumes its last conversation or starts one
-          about the card; the chip says which, and whether it takes over a clone&apos;s tab whose
-          work is done. When that clone is busy, or on right-click, a menu shows every clone&apos;s
-          state plus <b>New worktree</b>; <b>Worktrees</b> in the header removes them again.
+          The tickets come from AI Commander&apos;s local board when <code>mxam serve --board</code>{' '}
+          runs, else from Jira. Lane and kind toggles are remembered, and PRs whose ticket you
+          handed to someone else stay hidden unless <b>Handed off</b> is on; <b>/</b> focuses the
+          filter and <b>Esc</b> clears it; the arrows (or <b>j k h l</b>) pick a card for the keys
+          in the cheat sheet, and the lanes sort newest or most urgent first. A card with an open
+          session shows it — click to go there. <b>merge</b> on an approved, green PR merges it
+          after a confirmation and offers to move the ticket to Deploy; <b>→ Peer review</b> /{' '}
+          <b>→ Deploy</b> fix a ticket that lags its PRs, and ⚠ flags an unmerged PR whose ticket
+          already moved on. <b>▶ session</b> puts a local clone on the card&apos;s branch and
+          resumes its last conversation or starts one about the card; the chip says which, and
+          whether it takes over a clone&apos;s tab whose work is done. When that clone is busy, or
+          on right-click, a menu shows every clone&apos;s state plus <b>New worktree</b>;{' '}
+          <b>Worktrees</b> in the header removes them again.
         </p>
       </section>
       <section>
