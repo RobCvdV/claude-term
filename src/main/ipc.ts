@@ -572,6 +572,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     // PtyManager.stopRefusalWatch).
     if (tabStatus.payload) {
       ptys.stopRefusalWatch(tabStatus.tabId)
+      ptys.sessionReady(tabStatus.tabId)
       rate.record(tabStatus.payload)
     }
     windows.sendForTab(tabStatus.tabId, 'status:update', tabStatus)
@@ -760,22 +761,33 @@ export function registerIpc(
       const seeded = [...new Set([...(addedDirs ?? []), ...settingsAddedDirs(dir)])]
       status.registerTab(tabId, dir, seeded.filter(existsSync), homeUnclaimed, removedDirs ?? [])
       if (target) {
-        if (target.mode === 'attach') {
-          await ptys.create(tabId, dir, undefined, target.jobId)
-        } else if (target.mode === 'resume') {
-          await ptys.create(tabId, dir, resume, undefined, launch)
-        } else {
-          await ptys.create(tabId, dir, undefined, undefined, launch)
+        const revive = target
+        const spawn = async (): Promise<void> => {
+          if (revive.mode === 'attach') {
+            await ptys.create(tabId, dir, undefined, revive.jobId)
+          } else if (revive.mode === 'resume') {
+            await ptys.create(tabId, dir, resume, undefined, launch)
+          } else {
+            await ptys.create(tabId, dir, undefined, undefined, launch)
+          }
+          if (ptys.closedDuringRevive(tabId)) return
+          // Both revive paths self-report via statusline within ~1s, but seed the UI
+          // now so the prompt box doesn't flicker in — and an attached bg agent
+          // never reports at all (its --settings point at a dead endpoint), so this
+          // is the only thing that shows its Claude UI and keeps its session id
+          // in the persisted state for the next launch.
+          if (revive.mode !== 'shell') status.markClaudeActive(tabId, resume)
+          // an attached agent's own feed POSTs to the endpoint of the app run
+          // that launched it — synthesize activity until a real feed shows up
+          if (revive.mode === 'attach') status.markAttached(tabId, resume as string, revive.jobId)
         }
-        // Both revive paths self-report via statusline within ~1s, but seed the UI
-        // now so the prompt box doesn't flicker in — and an attached bg agent
-        // never reports at all (its --settings point at a dead endpoint), so this
-        // is the only thing that shows its Claude UI and keeps its session id
-        // in the persisted state for the next launch.
-        if (target.mode !== 'shell') status.markClaudeActive(tabId, resume)
-        // an attached agent's own feed POSTs to the endpoint of the app run
-        // that launched it — synthesize activity until a real feed shows up
-        if (target.mode === 'attach') status.markAttached(tabId, resume as string, target.jobId)
+        if (opts?.restore && revive.mode !== 'shell') {
+          // seeded now so a quit before its turn still saves the session id
+          status.markClaudeActive(tabId, resume)
+          ptys.queueRevive(tabId, spawn)
+        } else {
+          await spawn()
+        }
       } else {
         await ptys.create(tabId, dir, undefined, undefined, launch)
       }
@@ -1182,9 +1194,10 @@ export function registerIpc(
   })
   ipcMain.on('tabs:adopted', (e, tabIds: TabId[]) => windows.adopted(e.sender, tabIds))
   ipcMain.on('window:emptied', (e) => windows.emptied(e.sender))
-  ipcMain.on('tabs:report', (e, tabs: MissionTab[], activeTab: TabId | null, title: string) =>
+  ipcMain.on('tabs:report', (e, tabs: MissionTab[], activeTab: TabId | null, title: string) => {
     windows.reportTabs(e.sender, tabs, activeTab, title)
-  )
+    if (activeTab) ptys.promote(activeTab)
+  })
   ipcMain.on('mission:open', () => services.mission.open())
   ipcMain.on('board:open', () => services.board.open())
   ipcMain.handle('mission:tabs', (): MissionTabs => windows.missionTabs())
