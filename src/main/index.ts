@@ -104,14 +104,15 @@ const e2ePoller = new E2ePoller(
 const commander = new CommanderBoardClient()
 
 // a tab's ticket: AI Commander's board first, then Jira — opt-in, as decrypting
-// the Jira token can raise a keychain prompt; Jira alone knows a ticket we just moved
+// the Jira token can raise a keychain prompt
 let ticketsOn = appSettings().jiraTicketStatus
 const lookUpTicket = async (key: string): Promise<TicketStatus | null> => {
-  if (!recentlyMovedByUs(key)) {
-    const known = await commander.get({ maxAgeMs: 120_000 })
-    const status = known && commanderTicketStatus(known, key)
-    if (status) return status
-  }
+  // a ticket we just moved: past both caches, so the pill shows where it went
+  const moved = recentlyMovedByUs(key)
+  if (moved && ticketsOn) return fetchTicketStatus(key)
+  const known = await commander.get({ maxAgeMs: 120_000, fresh: moved })
+  const status = known && commanderTicketStatus(known, key)
+  if (status) return status
   return ticketsOn ? fetchTicketStatus(key) : null
 }
 setTicketFetcher(lookUpTicket)
