@@ -77,6 +77,7 @@ care — Claude Code queues typed input itself.
   Since 0.18 each session carries a `stage` (working, unfinished, in review, done, free) and why;
   `openSession` with `reuseTabId` starts a done session over on its main branch, and a folder or
   item whose clones are all in use gets a new worktree (`worktree` on the reply).
+  A repeat of a start still under way gets that start's answer, and a refusal always says why.
   Since 0.15 each board item also says how long it has been still: when its ticket entered its
   status, each PR's last change and since when its session has been idle (null when unknown).
 
