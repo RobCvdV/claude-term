@@ -204,6 +204,22 @@ describe('CommanderBoardClient', () => {
     return `http://127.0.0.1:${(server!.address() as AddressInfo).port}/board.json`
   }
 
+  // the plain read answers late, with one card; the fresh one at once, with all three
+  const serveSlow = async (): Promise<string> => {
+    server = createServer((req, res) => {
+      const fresh = (req.url ?? '').includes('refresh=1')
+      setTimeout(
+        () => {
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify(fresh ? raw : { ...raw, cards: raw.cards.slice(0, 1) }))
+        },
+        fresh ? 0 : 150
+      )
+    })
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
+    return `http://127.0.0.1:${(server!.address() as AddressInfo).port}/board.json`
+  }
+
   it('reads the board, from its cache within maxAge, and asks fresh on request', async () => {
     const urls: string[] = []
     const url = await serve((u) => {
@@ -215,6 +231,16 @@ describe('CommanderBoardClient', () => {
     await client.get({ maxAgeMs: 60_000 })
     await client.get({ maxAgeMs: 60_000, fresh: true })
     expect(urls).toEqual(['/board.json', '/board.json?refresh=1'])
+  })
+
+  it('keeps a fresh board when an older read answers after it', async () => {
+    const url = await serveSlow()
+    const client = new CommanderBoardClient(() => url)
+    const older = client.get({ maxAgeMs: 0 })
+    const fresh = await client.get({ maxAgeMs: 0, fresh: true })
+    await older
+    expect(fresh?.cards).toHaveLength(3)
+    expect((await client.get({ maxAgeMs: 60_000 }))?.cards).toHaveLength(3)
   })
 
   it('is null when the server runs without --board', async () => {

@@ -14,7 +14,9 @@ const TIMEOUT_MS = 30_000
  * so a stopped server costs one refused connection per `maxAgeMs`.
  */
 export class CommanderBoardClient {
-  private last: { at: number; board: CommanderBoard | null } | null = null
+  /** `asked`: which request it answers, in the order they went out */
+  private last: { at: number; asked: number; board: CommanderBoard | null } | null = null
+  private asked = 0
   private inflight: Promise<CommanderBoard | null> | null = null
 
   constructor(private readonly url: () => string = () => commanderBoardUrl()) {}
@@ -25,8 +27,10 @@ export class CommanderBoardClient {
       return this.last.board
     }
     if (this.inflight && !opts.fresh) return this.inflight
+    const asked = ++this.asked
     const run: Promise<CommanderBoard | null> = this.fetchBoard(!!opts.fresh).then((board) => {
-      this.last = { at: Date.now(), board }
+      // an older read that answers late doesn't replace a newer one
+      if (!this.last || asked > this.last.asked) this.last = { at: Date.now(), asked, board }
       if (this.inflight === run) this.inflight = null
       return board
     })
