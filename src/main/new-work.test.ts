@@ -43,6 +43,9 @@ describe('folderBusy', () => {
       'it has uncommitted changes'
     )
     expect(folderBusy('/src/app', [], onMain, 'held')).toBe('held')
+    expect(folderBusy('/src/app', [], { branch: 'HEAD', dirty: false }, null)).toBe(
+      'it is on a detached HEAD'
+    )
   })
 })
 

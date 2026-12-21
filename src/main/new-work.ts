@@ -36,6 +36,8 @@ export function folderBusy(
     if (s.claudeActive) return `"${tabName(s)}" has a session in it`
   }
   if (head.dirty) return 'it has uncommitted changes'
+  // commits on a detached HEAD can't be told apart from main's here
+  if (head.branch === 'HEAD') return 'it is on a detached HEAD'
   if (!isTrunkBranch(head.branch)) return `it is on ${head.branch}`
   return null
 }
