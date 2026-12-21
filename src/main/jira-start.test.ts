@@ -12,6 +12,8 @@ describe('gitError', () => {
       "This repository is configured for Git LFS but 'git-lfs' was not found on your path. If you no longer wish to use Git LFS, remove this hook by deleting the 'post-checkout' file in the hooks directory (set by 'core.hookspath'; usually '.git/hooks')."
     expect(gitError(['worktree'], filter)).toBe(LFS)
     expect(gitError(['worktree'], hook)).toBe(LFS)
+    // dash, Ubuntu's /bin/sh
+    expect(gitError(['worktree'], 'git-lfs filter-process: 1: git-lfs: not found')).toBe(LFS)
   })
 
   it('says a stopped git took too long, and keeps other errors as git wrote them', () => {
