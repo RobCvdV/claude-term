@@ -191,7 +191,7 @@ export async function checkoutWorktree(
           path,
           ...(base ? [base] : [])
         ]
-    await gitOrThrow(root, add, 60_000)
+    await gitOrThrow(root, add, 180_000)
   } else {
     const current = await gitOrThrow(path, ['branch', '--show-current'])
     if (current !== branch) throw new Error(`${path} already holds ${current || 'a detached HEAD'}`)

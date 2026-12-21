@@ -445,6 +445,31 @@ describe('CompanionHub', () => {
     expect(open).toHaveBeenCalledTimes(2)
   })
 
+  it('starts a repeated request once, and answers each with a reason when it fails', async () => {
+    const { hub, server } = setup()
+    let fail: (r: { ok: false; error: string }) => void = () => {}
+    const open = vi.fn(() => new Promise<{ ok: false; error: string }>((r) => (fail = r)))
+    hub.assistant = { board: async () => [], projects: async () => [], open }
+    const req = { type: 'openSession', folder: '/src/tms', prompt: 'Look around' }
+    server.onFrame('d1', { ...req, requestId: 'r1' } as never)
+    server.onFrame('d1', { ...req, requestId: 'r2' } as never)
+    expect(open).toHaveBeenCalledTimes(1)
+    fail({ ok: false, error: 'it has uncommitted changes; no worktree: git-lfs was not found' })
+    await new Promise((r) => setTimeout(r, 0))
+    const refusal = {
+      type: 'error',
+      code: 'not-started',
+      message: 'it has uncommitted changes; no worktree: git-lfs was not found'
+    }
+    expect(server.sent.map((s) => s.frame)).toEqual([refusal, refusal])
+
+    open.mockImplementation(async () => ({ ok: false, error: '' }))
+    server.onFrame('d1', req as never)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(server.sent.at(-1)?.frame).toMatchObject({ message: 'claude-term gave no reason' })
+  })
+
   it('finds sessions for a device, and opens one by its id', async () => {
     const { hub, server } = setup()
     const open = vi.fn(async () => ({ ok: true as const, folder: '/src/app' }))

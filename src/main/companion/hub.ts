@@ -136,6 +136,8 @@ export class CompanionHub {
   private assistants = new Map<string, AssistantInfo>()
   /** Where you are on this Mac, for assistant devices. */
   private presence: Presence = { tabId: null, typing: false }
+  /** Starts still under way, by what they ask: a repeat waits for the same start. */
+  private opening = new Map<string, Promise<OpenResult>>()
   /** Called when the assistants change, e.g. for the menu. */
   onAssistants: (assistants: AssistantInfo[]) => void = () => {}
 
@@ -453,19 +455,28 @@ export class CompanionHub {
         if (!this.assistant) return refuse('this host cannot start sessions')
         if ([folder, itemId, sessionId, reuseTabId].filter(Boolean).length !== 1)
           return refuse('give one of a folder, a board item, a session or a tab to reuse')
-        void this.assistant
-          .open({ folder, itemId, sessionId, reuseTabId, prompt })
-          .catch((err: unknown) => ({ ok: false as const, error: String(err) }))
-          .then((res) =>
-            res.ok
-              ? server.sendTo(deviceId, {
-                  type: 'sessionOpened',
-                  requestId,
-                  folder: res.folder,
-                  ...(res.worktree ? { worktree: true } : {})
-                })
-              : refuse(res.error)
-          )
+        const key = JSON.stringify([folder, itemId, sessionId, reuseTabId, prompt])
+        let started = this.opening.get(key)
+        if (!started) {
+          started = this.assistant
+            .open({ folder, itemId, sessionId, reuseTabId, prompt })
+            .catch((err: unknown) => ({
+              ok: false as const,
+              error: err instanceof Error ? err.message : String(err)
+            }))
+            .finally(() => this.opening.delete(key))
+          this.opening.set(key, started)
+        }
+        void started.then((res) =>
+          res.ok
+            ? server.sendTo(deviceId, {
+                type: 'sessionOpened',
+                requestId,
+                folder: res.folder,
+                ...(res.worktree ? { worktree: true } : {})
+              })
+            : refuse(res.error || 'claude-term gave no reason')
+        )
         return
       }
 
