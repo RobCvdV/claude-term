@@ -91,4 +91,35 @@ describe('startFromCard for an assistant', () => {
     expect(res).toEqual({ ok: true, folder: wt, worktree: true })
     expect(send).toHaveBeenCalledWith('folder:openTab', wt, expect.anything(), null)
   })
+
+  // its own live session holds the clone: that's where the card goes, not a worktree
+  it('goes to the tab already on the branch, even while it holds the clone', async () => {
+    const onIt = {
+      tabId: 't2',
+      cwd: repo,
+      claudeActive: true,
+      activity: 'busy',
+      extraRepos: [],
+      git: { branch: 'feature/x' } as GitInfo
+    } as unknown as TabStatus
+    const activate = vi.fn()
+    const item = {
+      id: 'i2',
+      kind: 'pr',
+      ticket: null,
+      prs: [{ branch: 'feature/x' }],
+      starts: [{ root: repo, branch: 'feature/x', sure: true }]
+    } as unknown as WorkItem
+    const deps = {
+      item: () => item,
+      snapshots: () => [onIt],
+      windows: { focusedOrPrimary: () => null, activate },
+      ptys: {},
+      status: {},
+      refresh: vi.fn(),
+      heldBy: () => '"On it" already works in app'
+    } as unknown as CardSessionDeps
+    expect(await startFromCard(deps, null, 'i2', 'auto')).toEqual({ ok: true })
+    expect(activate).toHaveBeenCalledWith('t2')
+  })
 })

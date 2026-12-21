@@ -87,7 +87,13 @@ describe('cloneState', () => {
 
   it('a session whose PR is merged and clean is taken over', async () => {
     const merged = tab({
-      git: { ...clean!, branch: 'fix/y', ahead: 3, mergedPr: { number: 7, url: 'u' } }
+      git: {
+        ...clean!,
+        branch: 'fix/y',
+        ahead: 3,
+        mergedPr: { number: 7, url: 'u' },
+        afterMerge: 0
+      }
     })
     expect(await cloneState(item, start(), [merged])).toEqual({ kind: 'takeover', tabId: 't1' })
   })

@@ -1,5 +1,5 @@
 import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
-import { basename, join } from 'path'
+import { join } from 'path'
 import { readFileSync, writeFileSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -24,8 +24,14 @@ import { boardDigest, boardItems } from './companion/board-digest'
 import { isWorktree } from './work-start'
 import { BoardWatch } from './board-watch'
 import { startFromCard, worktreeMenu } from './card-session'
-import { folderBusy, freshWorktree, headOf, toMainBranch } from './new-work'
-import { isReusable, sessionStage } from '../shared/session-stage'
+import {
+  folderBusy,
+  freshWorktree,
+  headOf,
+  reuseTab,
+  toMainBranch,
+  type ReuseDeps
+} from './new-work'
 import { confirmAndMove, mergeFromCard, type ActionResult } from './board-actions'
 import { boardDrift, inView, sessionFor } from '../shared/work-board'
 import { stopCompletionWorkers } from './claude-complete'
@@ -298,27 +304,14 @@ app.whenReady().then(async () => {
     win.webContents.send('folder:openTab', folder, prompt ? { prompt } : undefined, sessionId)
     return { ok: true, folder }
   }
-  /** Start over in a done session's tab, on its repo's main branch: no work of its own is left. */
-  const reuseTab = async (
-    tabId: string,
-    prompt?: string
-  ): Promise<{ ok: true; folder: string } | { ok: false; error: string }> => {
-    const snaps = services.status.allSnapshots()
-    const tab = snaps.find((s) => s.tabId === tabId)
-    if (!tab) return { ok: false, error: 'no such tab' }
-    const name = `"${tab.sessionName || basename(tab.cwd)}"`
-    const { stage, why } = sessionStage(tab)
-    if (!isReusable(stage)) return { ok: false, error: `${name} is ${stage}: ${why}` }
-    const other = snaps.find((s) => s.tabId !== tabId && s.claudeActive && s.cwd === tab.cwd)
-    if (other) return { ok: false, error: `another session works in ${tab.cwd}` }
-    if (tab.git) {
-      const res = await toMainBranch(tab.cwd)
-      if (!res.ok) return { ok: false, error: `${name} can't go back to main: ${res.error}` }
-    }
-    services.status.markRestarted(tabId)
-    await services.ptys.restart(tabId, prompt ? { prompt } : { claude: true })
-    windows.activate(tabId)
-    return { ok: true, folder: tab.cwd }
+  const reuseDeps: ReuseDeps = {
+    snapshots: () => services.status.allSnapshots(),
+    toMain: toMainBranch,
+    restart: async (tabId, prompt) => {
+      services.status.markRestarted(tabId)
+      await services.ptys.restart(tabId, prompt ? { prompt } : { claude: true })
+    },
+    activate: (tabId) => windows.activate(tabId)
   }
   services.hub.assistant = {
     board: async () =>
@@ -334,7 +327,7 @@ app.whenReady().then(async () => {
     open: async ({ folder, itemId, sessionId, reuseTabId, prompt }) => {
       const win = windows.focusedOrPrimary()
       if (sessionId) return openSession(sessionId, prompt)
-      if (reuseTabId) return reuseTab(reuseTabId, prompt)
+      if (reuseTabId) return reuseTab(reuseDeps, reuseTabId, prompt)
       if (itemId) {
         const item = boardItem(itemId)
         if (!item) return { ok: false, error: 'that card is no longer on the board' }

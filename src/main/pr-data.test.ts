@@ -282,7 +282,7 @@ describe('merged PRs under a branch query', () => {
   it('takes the newest PR of any state as open or merged', () => {
     expect(bitbucketBranchState({ values: [row('MERGED')] })).toEqual({
       pr: null,
-      merged: { number: 4058, url: 'https://bb/4058' }
+      merged: { number: 4058, url: 'https://bb/4058', head: null }
     })
     expect(bitbucketBranchState({ values: [row('OPEN')] }).pr?.review).toBe('pending')
     expect(bitbucketBranchState({ values: [row('DECLINED')] })).toEqual({ pr: null, merged: null })

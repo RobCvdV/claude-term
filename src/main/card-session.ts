@@ -11,6 +11,7 @@ import {
   addWorktree,
   cloneState,
   isWorktree,
+  mainClone,
   prepareStart,
   remoteOf,
   removeWorktree,
@@ -38,7 +39,7 @@ function describe(item: WorkItem, start: BoardStart, state: CloneState): string 
     state.kind === 'here'
       ? ' — go to its tab'
       : state.kind === 'takeover'
-        ? ' — take over its idle tab'
+        ? ' — take over its done tab'
         : state.kind === 'busy'
           ? ` — ${state.why}`
           : ''
@@ -103,7 +104,7 @@ export function autoChoice(
  * "▶ session" on a Work board card. A clone that is sure and usable is used
  * right away; otherwise (or on right-click) a menu shows every clone's state.
  * The session resumes the branch's last conversation, or a new one is asked
- * about the card: in a new tab, or in the clone's own idle tab.
+ * about the card: in a new tab, or in the clone's own tab once its work is done.
  */
 export async function startFromCard(
   deps: CardSessionDeps,
@@ -134,13 +135,15 @@ export async function startFromCard(
       : await choose(from, item, states)
   // an assistant can't answer the clash dialog a new tab would show
   const held =
-    pick === 'auto' && choice && 'state' in choice && choice.state.kind !== 'takeover'
+    pick === 'auto' && choice && 'state' in choice && choice.state.kind === 'free'
       ? deps.heldBy?.(choice.start.root)
       : null
   // every clone is taken: new work gets a worktree of its own instead of mixing in
   if (pick === 'auto' && (!choice || held)) {
     const base = item.starts.find((s) => !isWorktree(s.root)) ?? item.starts[0]
-    choice = { worktreeOf: base.root }
+    const root = await mainClone(base.root).catch(() => null)
+    if (!root) return { ok: false, error: `every clone is busy (${busy()})` }
+    choice = { worktreeOf: root }
   }
   if (!choice) return { ok: false }
 

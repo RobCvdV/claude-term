@@ -75,7 +75,9 @@ export interface GitInfo {
   /** review state of that PR (same lookup as prUrl) */
   pr: BranchPr | null
   /** without an open PR: the branch's last merged one */
-  mergedPr: { number: number; url: string } | null
+  mergedPr: { number: number; url: string; head?: string | null } | null
+  /** commits on HEAD that mergedPr's head commit lacks; null when they can't be compared */
+  afterMerge?: number | null
   /** the PR lookup has answered at least once, so a null pr/mergedPr means none */
   prKnown?: boolean
   /** commits not in origin's main branch; null when it can't be compared */

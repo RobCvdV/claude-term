@@ -44,13 +44,13 @@ export function repoStage(git: GitInfo): { stage: RepoStage; why: string } {
   }
   if (!git.prKnown) return { stage: 'unknown', why: `PR state of ${git.branch} not known yet` }
   if (git.mergedPr) {
-    if (git.unpushed > 0) {
-      return {
-        stage: 'unfinished',
-        why: `${plural(git.unpushed, 'commit')} after PR #${git.mergedPr.number} not pushed`
-      }
+    const n = git.mergedPr.number
+    const after = git.afterMerge ?? null
+    if (after === null) return { stage: 'unknown', why: `not compared with merged PR #${n}` }
+    if (after > 0) {
+      return { stage: 'unfinished', why: `${plural(after, 'commit')} after PR #${n} was merged` }
     }
-    return { stage: 'done', why: `PR #${git.mergedPr.number} merged` }
+    return { stage: 'done', why: `PR #${n} merged` }
   }
   if (ahead === null) return { stage: 'unknown', why: `${git.branch} not compared with main` }
   if (ahead > 0 || git.unpushed > 0) {

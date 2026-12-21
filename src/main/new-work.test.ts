@@ -7,7 +7,7 @@ import { join } from 'path'
 vi.mock('./app-settings', () => ({ appSettings: () => ({}) }))
 
 import type { GitInfo, TabStatus } from '../shared/types'
-import { folderBusy, freshWorktree, toMainBranch } from './new-work'
+import { folderBusy, freshWorktree, reuseTab, toMainBranch, type ReuseDeps } from './new-work'
 
 const clean = { branch: 'main', changed: 0, unpushed: 0, ahead: 0, prKnown: true } as GitInfo
 const tab = (over: Partial<TabStatus>): TabStatus =>
@@ -43,6 +43,41 @@ describe('folderBusy', () => {
       'it has uncommitted changes'
     )
     expect(folderBusy('/src/app', [], onMain, 'held')).toBe('held')
+  })
+})
+
+describe('reuseTab', () => {
+  const deps = (snaps: TabStatus[]): ReuseDeps & { log: string[] } => {
+    const log: string[] = []
+    return {
+      log,
+      snapshots: () => snaps,
+      toMain: async (f) => (log.push(`main ${f}`), { ok: true }),
+      restart: async (t, p) => void log.push(`restart ${t} ${p}`),
+      activate: (t) => void log.push(`activate ${t}`)
+    }
+  }
+
+  it('puts a done session back on main and starts it over with the prompt', async () => {
+    const d = deps([tab({})])
+    expect(await reuseTab(d, 't1', 'Add the page')).toEqual({ ok: true, folder: '/src/app' })
+    expect(d.log).toEqual(['main /src/app', 'restart t1 Add the page', 'activate t1'])
+  })
+
+  it('refuses one whose PR waits, or whose folder another session shares', async () => {
+    const pr = { number: 3, review: 'approved', draft: false } as GitInfo['pr']
+    const review = deps([tab({ git: { ...clean, branch: 'fix/x', pr } })])
+    expect(await reuseTab(review, 't1', 'x')).toEqual({
+      ok: false,
+      error: '"Login fix" is in-review: PR #3 open, approved'
+    })
+    expect(review.log).toEqual([])
+    const shared = deps([tab({}), tab({ tabId: 't2', sessionName: 'Other' })])
+    expect(await reuseTab(shared, 't1', 'x')).toEqual({
+      ok: false,
+      error: '"Other" also works in /src/app'
+    })
+    expect(shared.log).toEqual([])
   })
 })
 

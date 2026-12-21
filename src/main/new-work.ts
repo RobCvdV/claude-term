@@ -108,3 +108,34 @@ export async function toMainBranch(
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
 }
+
+export interface ReuseDeps {
+  snapshots: () => TabStatus[]
+  toMain: (folder: string) => Promise<{ ok: true } | { ok: false; error: string }>
+  /** end its session and start claude again there, with `prompt` */
+  restart: (tabId: string, prompt?: string) => Promise<void>
+  activate: (tabId: string) => void
+}
+
+/** Start over in a done session's tab, on its repo's main branch: no work of its own is left. */
+export async function reuseTab(
+  deps: ReuseDeps,
+  tabId: string,
+  prompt?: string
+): Promise<{ ok: true; folder: string } | { ok: false; error: string }> {
+  const snaps = deps.snapshots()
+  const tab = snaps.find((s) => s.tabId === tabId)
+  if (!tab) return { ok: false, error: 'no such tab' }
+  const name = `"${tabName(tab)}"`
+  const { stage, why } = sessionStage(tab)
+  if (!isReusable(stage)) return { ok: false, error: `${name} is ${stage}: ${why}` }
+  const other = snaps.find((s) => s.tabId !== tabId && s.claudeActive && s.cwd === tab.cwd)
+  if (other) return { ok: false, error: `"${tabName(other)}" also works in ${tab.cwd}` }
+  if (tab.git) {
+    const res = await deps.toMain(tab.cwd)
+    if (!res.ok) return { ok: false, error: `${name} can't go back to main: ${res.error}` }
+  }
+  await deps.restart(tabId, prompt)
+  deps.activate(tabId)
+  return { ok: true, folder: tab.cwd }
+}

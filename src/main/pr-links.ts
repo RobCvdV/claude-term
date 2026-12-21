@@ -16,6 +16,8 @@ const TTL_ERROR_MS = 90_000
 export interface MergedPr {
   number: number
   url: string
+  /** the commit it merged, to tell whether the branch moved on after it */
+  head: string | null
 }
 
 interface Entry {
@@ -23,6 +25,8 @@ interface Entry {
   merged: MergedPr | null
   expiresAt: number
   inflight: boolean
+  /** a lookup has succeeded: a null pr/merged means none */
+  known: boolean
 }
 
 const cache = new Map<string, Entry>()
@@ -44,7 +48,7 @@ export function branchPullRequest(
   if (!entry || (entry.expiresAt < Date.now() && !entry.inflight)) {
     void refresh(key, cwd, repo, branch)
   }
-  return { pr: entry?.pr ?? null, merged: entry?.merged ?? null, known: !!entry?.expiresAt }
+  return { pr: entry?.pr ?? null, merged: entry?.merged ?? null, known: !!entry?.known }
 }
 
 async function refresh(key: string, cwd: string, repo: RepoRef, branch: string): Promise<void> {
@@ -53,7 +57,8 @@ async function refresh(key: string, cwd: string, repo: RepoRef, branch: string):
     pr: prev?.pr ?? null,
     merged: prev?.merged ?? null,
     expiresAt: prev?.expiresAt ?? 0,
-    inflight: true
+    inflight: true,
+    known: prev?.known ?? false
   })
   let pr: BranchPr | null = null
   let merged: MergedPr | null = null
@@ -72,7 +77,8 @@ async function refresh(key: string, cwd: string, repo: RepoRef, branch: string):
     pr: ok ? pr : (prev?.pr ?? null),
     merged: ok ? merged : (prev?.merged ?? null),
     expiresAt: Date.now() + (ok ? TTL_MS : TTL_ERROR_MS),
-    inflight: false
+    inflight: false,
+    known: ok || (prev?.known ?? false)
   })
 }
 
@@ -119,9 +125,13 @@ async function bitbucketBranch(
   const rows = forBranch(mergedListing, branch).values as {
     id?: number
     links?: { html?: { href?: string } }
+    source?: { commit?: { hash?: string } }
   }[]
   const url = rows[0]?.links?.html?.href
-  if (rows[0]?.id != null && url) return { pr: null, merged: { number: rows[0].id, url } }
+  if (rows[0]?.id != null && url) {
+    const head = rows[0].source?.commit?.hash ?? null
+    return { pr: null, merged: { number: rows[0].id, url, head } }
+  }
   if (!open.truncated && !mergedListing.truncated) return { pr: null, merged: null }
   const params = new URLSearchParams({
     q: `source.branch.name="${branch}"`,
@@ -129,7 +139,8 @@ async function bitbucketBranch(
     pagelen: '1',
     fields:
       'values.id,values.state,values.title,values.draft,values.comment_count,' +
-      'values.links.html.href,values.participants.approved,values.participants.state'
+      'values.links.html.href,values.participants.approved,values.participants.state,' +
+      'values.source.commit.hash'
   })
   return bitbucketBranchState(
     await bitbucketGet(`/repositories/${repo.owner}/${repo.repo}/pullrequests`, params)
@@ -141,12 +152,25 @@ async function githubMerged(cwd: string, branch: string): Promise<MergedPr | nul
   const out = await new Promise<string | null>((resolve) => {
     execFile(
       'gh',
-      ['pr', 'list', '--head', branch, '--state', 'merged', '--limit', '1', '--json', 'number,url'],
+      [
+        'pr',
+        'list',
+        '--head',
+        branch,
+        '--state',
+        'merged',
+        '--limit',
+        '1',
+        '--json',
+        'number,url,headRefOid'
+      ],
       { cwd, env, timeout: 10_000, encoding: 'utf8' },
       (err, stdout) => resolve(err ? null : stdout)
     )
   })
   if (out === null) throw new Error('gh pr list failed')
-  const row = (JSON.parse(out) as { number?: number; url?: string }[])[0]
-  return row?.number != null && row.url ? { number: row.number, url: row.url } : null
+  const row = (JSON.parse(out) as { number?: number; url?: string; headRefOid?: string }[])[0]
+  return row?.number != null && row.url
+    ? { number: row.number, url: row.url, head: row.headRefOid ?? null }
+    : null
 }

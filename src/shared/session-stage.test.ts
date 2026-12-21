@@ -77,9 +77,25 @@ describe('sessionStage', () => {
   })
 
   it('merged and clean is done; on main and clean too', () => {
-    const merged = git({ branch: 'fix/x', ahead: 4, mergedPr: { number: 12, url: 'u' } })
+    const merged = git({
+      branch: 'fix/x',
+      ahead: 4,
+      mergedPr: { number: 12, url: 'u', head: 'abc' },
+      afterMerge: 0
+    })
     expect(sessionStage(tab({ git: merged }))).toEqual({ stage: 'done', why: 'PR #12 merged' })
     expect(sessionStage(tab())).toEqual({ stage: 'done', why: 'on main, clean' })
+  })
+
+  // pushed follow-ups, or a pruned branch, still leave work the merge didn't take
+  it('commits after the merged PR are unfinished; unknown when not compared', () => {
+    const later = git({ branch: 'fix/x', mergedPr: { number: 12, url: 'u' }, afterMerge: 2 })
+    expect(sessionStage(tab({ git: later }))).toEqual({
+      stage: 'unfinished',
+      why: '2 commits after PR #12 was merged'
+    })
+    const unsure = git({ branch: 'fix/x', mergedPr: { number: 12, url: 'u' }, afterMerge: null })
+    expect(sessionStage(tab({ git: unsure })).stage).toBe('unknown')
   })
 
   it('never reads as done before it is known', () => {

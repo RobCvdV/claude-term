@@ -74,6 +74,9 @@ care — Claude Code queues typed input itself.
 - **Assistant requests** (protocol 0.11) — `board` returns the whole Work board, `projects` the
   local clones, and `openSession` starts a session in one of those folders (or an open tab's) with
   a first prompt, or for a board item the way its ▶ session does.
+  Since 0.18 each session carries a `stage` (working, unfinished, in review, done, free) and why;
+  `openSession` with `reuseTabId` starts a done session over on its main branch, and a folder or
+  item whose clones are all in use gets a new worktree (`worktree` on the reply).
   Since 0.15 each board item also says how long it has been still: when its ticket entered its
   status, each PR's last change and since when its session has been idle (null when unknown).
 

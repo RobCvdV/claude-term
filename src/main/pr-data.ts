@@ -153,6 +153,7 @@ interface BbBranchPr {
   comment_count?: number
   links?: { html?: { href?: string } }
   participants?: { approved?: boolean; state?: string | null }[]
+  source?: { commit?: { hash?: string } }
 }
 
 /** Bitbucket pullrequests listing filtered on the source branch, with
@@ -232,12 +233,14 @@ export function mapGithubReviews(json: string): ReviewItem[] {
  *  open → its review state, merged → merged, declined or none → nothing. */
 export function bitbucketBranchState(body: unknown): {
   pr: BranchPr | null
-  merged: { number: number; url: string } | null
+  merged: { number: number; url: string; head: string | null } | null
 } {
   const row = ((body as { values?: BbBranchPr[] }).values ?? [])[0]
   const url = row?.links?.html?.href
   if (!row || !url || row.id == null) return { pr: null, merged: null }
-  if (row.state === 'MERGED') return { pr: null, merged: { number: row.id, url } }
+  if (row.state === 'MERGED') {
+    return { pr: null, merged: { number: row.id, url, head: row.source?.commit?.hash ?? null } }
+  }
   if (row.state === 'OPEN') return { pr: bitbucketBranchPr({ values: [row] }), merged: null }
   return { pr: null, merged: null }
 }
