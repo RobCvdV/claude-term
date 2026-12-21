@@ -173,6 +173,9 @@ The PR, Jira, branch and folder chips open a dropdown on a click or right-click 
 status, topic (ticket summary or PR title), PR review and comments, build state and unpushed /
 behind counts — plus your last prompt and a summary of Claude's latest reply.
 
+- Each card shows where the tab's work stands: **working**, **unfinished** (uncommitted, or
+  commits in no PR), **in review** (PR open), **done** (merged and clean, so it may take new
+  work) or **free** (no session); hover for why. Claudia sees the same.
 - The header counts what needs you; a card with a failed build, requested changes or a question
   gets a red edge. Click a card to jump to its tab; the window stays open.
 - The window keeps its size and place, and reopens on launch if it was open when you quit.
@@ -204,7 +207,9 @@ and a card with an open session shows it — click to go there.
 - **▶ session** puts a local clone on the card's branch (a to-do ticket gets its branch and moves
   to Active) and resumes the branch's last conversation, telling it only what is new, or starts one
   asking Claude about the card. The chip says which (`↻ resume`, `▶ new`, `· idle tab` when it
-  takes over a clone's idle tab with nothing to commit, `▶ choose…` when the usual clone is busy).
+  takes over a clone's tab whose work is done, `▶ choose…` when the usual clone is busy). A clone
+  is busy while any session in it is not done or free (see Mission control). When Claudia starts
+  one and every clone is busy, it gets a new worktree instead.
   Right-click shows every clone's state, plus **New worktree**, which checks the branch out under
   `.worktrees/` next to the repo and first runs `worktreeSetup[<repo>]` (e.g. `npm ci`) in the tab
   when set. **Worktrees** in the header removes them again; those whose branch is gone upstream, or
