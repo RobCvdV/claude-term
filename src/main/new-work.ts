@@ -67,7 +67,7 @@ async function mainRef(root: string): Promise<string> {
 }
 
 /** A big repo with LFS files checks out slowly. */
-export const WORKTREE_ADD_MS = 180_000
+const WORKTREE_ADD_MS = 180_000
 
 /** A new worktree of `folder`'s repo, detached at origin's main branch, for new work. */
 export async function freshWorktree(
@@ -81,13 +81,7 @@ export async function freshWorktree(
     const parent = join(dirname(root), '.worktrees', basename(root), slug(name))
     let dir = parent
     for (let i = 2; existsSync(dir); i++) dir = `${parent}-${i}`
-    await git(root, ['worktree', 'add', '--detach', dir, base], WORKTREE_ADD_MS).catch(
-      async (e: unknown) => {
-        // a stopped git can leave a half checkout behind
-        if (existsSync(dir)) await git(root, ['worktree', 'remove', '--force', dir]).catch(() => {})
-        throw e
-      }
-    )
+    await git(root, ['worktree', 'add', '--detach', dir, base], WORKTREE_ADD_MS)
     const repo = (await remoteOf(root))?.repo
     const setup = (repo && appSettings().worktreeSetup?.[repo]) || undefined
     const note =
