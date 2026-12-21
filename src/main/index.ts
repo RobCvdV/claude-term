@@ -14,7 +14,7 @@ import { TerminalWindows } from './terminal-windows'
 import { PresenceTracker } from './presence'
 import { windowsOf } from './window-order'
 import { appSettings, onAppSettings } from './app-settings'
-import type { WindowBounds, WorkItem } from '../shared/types'
+import type { TabLaunch, WindowBounds, WorkItem } from '../shared/types'
 import { closeAllDocsWindows } from './docs-window'
 import { CiPoller } from './ci-status'
 import { recentlyMovedByUs, setTicketFetcher } from './ticket-status'
@@ -24,6 +24,14 @@ import { boardDigest, boardItems } from './companion/board-digest'
 import { isWorktree } from './work-start'
 import { BoardWatch } from './board-watch'
 import { startFromCard, worktreeMenu } from './card-session'
+import {
+  folderBusy,
+  freshWorktree,
+  headOf,
+  reuseTab,
+  toMainBranch,
+  type ReuseDeps
+} from './new-work'
 import { confirmAndMove, mergeFromCard, type ActionResult } from './board-actions'
 import { boardDrift, inView, sessionFor } from '../shared/work-board'
 import { stopCompletionWorkers } from './claude-complete'
@@ -296,6 +304,15 @@ app.whenReady().then(async () => {
     win.webContents.send('folder:openTab', folder, prompt ? { prompt } : undefined, sessionId)
     return { ok: true, folder }
   }
+  const reuseDeps: ReuseDeps = {
+    snapshots: () => services.status.allSnapshots(),
+    toMain: toMainBranch,
+    restart: async (tabId, prompt) => {
+      services.status.markRestarted(tabId)
+      await services.ptys.restart(tabId, prompt ? { prompt } : { claude: true })
+    },
+    activate: (tabId) => windows.activate(tabId)
+  }
   services.hub.assistant = {
     board: async () =>
       boardItems(await viewed(), services.status.allSnapshots(), (tabId) =>
@@ -307,9 +324,10 @@ app.whenReady().then(async () => {
         repo: `${r.ref.owner}/${r.ref.repo}`,
         worktree: isWorktree(r.root)
       })),
-    open: async ({ folder, itemId, sessionId, prompt }) => {
+    open: async ({ folder, itemId, sessionId, reuseTabId, prompt }) => {
       const win = windows.focusedOrPrimary()
       if (sessionId) return openSession(sessionId, prompt)
+      if (reuseTabId) return reuseTab(reuseDeps, reuseTabId, prompt)
       if (itemId) {
         const item = boardItem(itemId)
         if (!item) return { ok: false, error: 'that card is no longer on the board' }
@@ -321,7 +339,7 @@ app.whenReady().then(async () => {
         }
         const res = await startFromCard(cardDeps, win, itemId, 'auto', prompt)
         return res.ok
-          ? { ok: true, folder: null }
+          ? { ok: true, folder: res.folder ?? null, worktree: res.worktree }
           : { ok: false, error: res.error ?? 'not started' }
       }
       // only where sessions already work: a known clone, or an open tab's folder
@@ -330,12 +348,25 @@ app.whenReady().then(async () => {
         ...services.status.allSnapshots().map((s) => s.cwd)
       ])
       if (!folder || !known.has(folder)) return { ok: false, error: 'not a known project folder' }
-      const busy = heldBy(folder)
-      if (busy) return { ok: false, error: busy }
       if (!win) return { ok: false, error: 'no terminal window' }
+      // new work never mixes into a checkout another session's work sits in
+      const busy = folderBusy(
+        folder,
+        services.status.allSnapshots(),
+        await headOf(folder),
+        heldBy(folder)
+      )
+      let dir = folder
+      let launch: TabLaunch = { prompt }
+      if (busy) {
+        const wt = await freshWorktree(folder, prompt ?? 'new work', busy)
+        if (!wt.ok) return { ok: false, error: `${busy}; no worktree: ${wt.error}` }
+        dir = wt.dir
+        launch = { prompt: [prompt, wt.note].filter(Boolean).join('\n\n'), setup: wt.setup }
+      }
       bringForward(win)
-      win.webContents.send('folder:openTab', folder, { prompt })
-      return { ok: true, folder }
+      win.webContents.send('folder:openTab', dir, launch)
+      return { ok: true, folder: dir, worktree: !!busy }
     }
   }
   ipcMain.on('board:replan', () => board.replan())

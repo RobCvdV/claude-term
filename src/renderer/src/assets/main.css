@@ -2690,6 +2690,22 @@ body.rail-resizing {
   flex-wrap: wrap;
 }
 
+.mission-stage {
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 0 6px;
+}
+.stage-done,
+.stage-free {
+  color: var(--green);
+}
+.stage-in-review {
+  color: var(--blue);
+}
+.stage-unfinished {
+  color: var(--orange);
+}
+
 .mission-card.mission-alert {
   box-shadow: inset 3px 0 0 var(--red);
 }

@@ -26,6 +26,18 @@ import { readyToMerge, ticketDrift, ticketStage, tooFarBehind } from '../../../s
 import { useAppSettings } from '../use-app-settings'
 import { ActionChip, CiChip, LinkChip, PrChip, TicketPill } from './mission-parts'
 import { useNow } from '../use-now'
+import { sessionStage } from '../../../shared/session-stage'
+import type { SessionStage } from 'claude-term-protocol'
+
+/** Where a tab's work stands; the tooltip says why. */
+const STAGE_LABEL: Record<SessionStage, string> = {
+  free: 'free',
+  working: 'working',
+  unfinished: 'unfinished',
+  'in-review': 'in review',
+  done: 'done',
+  unknown: '…'
+}
 
 interface Props {
   tabs: TabInfo[]
@@ -302,6 +314,7 @@ export function MissionControl({
             const folder = st?.cwd?.split('/').filter(Boolean).pop() ?? ''
             const ctx = st?.payload?.context_window?.used_percentage
             const extras = st?.extraRepos ?? []
+            const stage = st ? sessionStage(st) : null
             return (
               <button
                 key={tab.tabId}
@@ -316,6 +329,11 @@ export function MissionControl({
                 </div>
                 <div className="mission-row mission-meta">
                   <span title={st?.cwd}>{folder}</span>
+                  {stage && (
+                    <span className={`mission-stage stage-${stage.stage}`} title={stage.why}>
+                      {STAGE_LABEL[stage.stage]}
+                    </span>
+                  )}
                   {ctx != null && (
                     <span className={ctx >= 78 ? 'ctx-red' : ctx >= 60 ? 'ctx-orange' : ''}>
                       ctx {ctx}%

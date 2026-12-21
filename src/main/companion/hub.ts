@@ -1,4 +1,5 @@
 import { ticketOf } from '../../shared/session-ticket'
+import { sessionStage } from '../../shared/session-stage'
 import { basename } from 'path'
 import type {
   AskKind,
@@ -34,6 +35,7 @@ export function toSession(
   aliases: string[] = [],
   readOnly = false
 ): CompanionSession {
+  const stage = sessionStage(status)
   return {
     tabId: status.tabId,
     sessionId: status.sessionId,
@@ -51,7 +53,9 @@ export function toSession(
     ticket: ticketOf(status.git),
     folders: [status.cwd, ...status.addedDirs.filter((d) => d !== status.cwd)],
     aliases,
-    ...(readOnly ? { readOnly } : {})
+    ...(readOnly ? { readOnly } : {}),
+    stage: stage.stage,
+    stageWhy: stage.why
   }
 }
 
@@ -59,11 +63,13 @@ export function toSession(
 export interface AssistantHooks {
   board: () => Promise<BoardItem[]>
   projects: () => Promise<ProjectInfo[]>
-  /** one of `folder`, `itemId` or `sessionId` (focus its tab, or resume it when it ended) */
+  /** one of `folder`, `itemId`, `sessionId` (focus its tab, or resume it when it
+   *  ended) or `reuseTabId` (start over in a done session's tab) */
   open: (req: {
     folder?: string
     itemId?: string
     sessionId?: string
+    reuseTabId?: string
     prompt?: string
   }) => Promise<OpenResult>
 }
@@ -76,7 +82,8 @@ export interface AwakeHooks {
   setSchedule: (schedule: AwakeSchedule) => void
 }
 
-export type OpenResult = { ok: true; folder: string | null } | { ok: false; error: string }
+export type OpenResult =
+  { ok: true; folder: string | null; worktree?: boolean } | { ok: false; error: string }
 
 export interface CompanionHubDeps {
   server: CompanionServer
@@ -440,18 +447,23 @@ export class CompanionHub {
       }
 
       case 'openSession': {
-        const { requestId, folder, itemId, sessionId, prompt } = frame
+        const { requestId, folder, itemId, sessionId, reuseTabId, prompt } = frame
         const refuse = (message: string): void =>
           server.sendTo(deviceId, { type: 'error', code: 'not-started', message })
         if (!this.assistant) return refuse('this host cannot start sessions')
-        if ([folder, itemId, sessionId].filter(Boolean).length !== 1)
-          return refuse('give one of a folder, a board item or a session')
+        if ([folder, itemId, sessionId, reuseTabId].filter(Boolean).length !== 1)
+          return refuse('give one of a folder, a board item, a session or a tab to reuse')
         void this.assistant
-          .open({ folder, itemId, sessionId, prompt })
+          .open({ folder, itemId, sessionId, reuseTabId, prompt })
           .catch((err: unknown) => ({ ok: false as const, error: String(err) }))
           .then((res) =>
             res.ok
-              ? server.sendTo(deviceId, { type: 'sessionOpened', requestId, folder: res.folder })
+              ? server.sendTo(deviceId, {
+                  type: 'sessionOpened',
+                  requestId,
+                  folder: res.folder,
+                  ...(res.worktree ? { worktree: true } : {})
+                })
               : refuse(res.error)
           )
         return

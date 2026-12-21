@@ -40,10 +40,19 @@ const tab = (over: Partial<TabStatus>): TabStatus =>
     cwd: repo,
     claudeActive: true,
     activity: 'idle',
-    git: { branch: 'main' },
+    git: clean,
     extraRepos: [],
     ...over
   }) as TabStatus
+const clean = {
+  branch: 'main',
+  changed: 0,
+  unpushed: 0,
+  ahead: 0,
+  prKnown: true,
+  pr: null,
+  mergedPr: null
+} as unknown as TabStatus['git']
 
 describe('cloneState', () => {
   it('a clone without tabs is free; with its own idle tab, that tab is taken over', async () => {
@@ -62,6 +71,40 @@ describe('cloneState', () => {
     } finally {
       rmSync(join(repo, 'wip.txt'))
     }
+  })
+
+  // new work in a session whose PR waits for review would mix the two
+  it('a session with an open PR or unmerged commits keeps its clone', async () => {
+    const pr = { number: 7, review: 'pending', draft: false } as NonNullable<TabStatus['git']>['pr']
+    const review = tab({ git: { ...clean!, branch: 'fix/y', pr } })
+    expect(await cloneState(item, start(), [review])).toEqual({
+      kind: 'busy',
+      why: `"app" in-review: PR #7 open, waiting for review`
+    })
+    const unmerged = tab({ git: { ...clean!, branch: 'fix/y', ahead: 2 } })
+    expect((await cloneState(item, start(), [unmerged])).kind).toBe('busy')
+  })
+
+  it('a session whose PR is merged and clean is taken over', async () => {
+    const merged = tab({
+      git: {
+        ...clean!,
+        branch: 'fix/y',
+        ahead: 3,
+        mergedPr: { number: 7, url: 'u' },
+        afterMerge: 0
+      }
+    })
+    expect(await cloneState(item, start(), [merged])).toEqual({ kind: 'takeover', tabId: 't1' })
+  })
+
+  it('a second session in the clone keeps it busy', async () => {
+    const other = tab({
+      tabId: 't2',
+      cwd: join(repo, 'sub'),
+      extraRepos: [{ root: repo, git: clean!, ci: null }]
+    })
+    expect((await cloneState(item, start(), [tab({}), other])).kind).toBe('busy')
   })
 
   it('a tab already on the branch is the place to go', async () => {

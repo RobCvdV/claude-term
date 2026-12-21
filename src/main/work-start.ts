@@ -19,6 +19,7 @@ import { claudeConfigDirIn } from './claude-dir'
 import { encodeProjectDir } from './session-home'
 import { cardPrompt, lastBranchIn, resumePrompt, type LocalRepo } from './work-start-data'
 import { readProjectSettings } from './project-settings'
+import { isReusable, sessionStage } from '../shared/session-stage'
 
 const remotes = new Map<string, RepoRef | null>()
 
@@ -84,18 +85,13 @@ export function tabsIn(snapshots: readonly TabStatus[], root: string): TabStatus
   return snapshots.filter((s) => branchIn(s, root) !== undefined)
 }
 
-/** No turn running, nothing waiting on me, no command or background task. */
-function idle(s: TabStatus): boolean {
-  const quiet =
-    !s.claudeActive || s.activity === 'idle' || s.activity === 'ended' || s.activity === 'exited'
-  return quiet && !s.running?.length
-}
+const tabName = (s: TabStatus): string => s.sessionName || basename(s.cwd)
 
 export type CloneState =
   /** a tab already works on the card's branch here */
   | { kind: 'here'; tabId: TabId }
   | { kind: 'free' }
-  /** its own tab sits idle with nothing to commit: reuse that tab */
+  /** its own tab's work is merged and clean (or it has no session): reuse that tab */
   | { kind: 'takeover'; tabId: TabId }
   | { kind: 'busy'; why: string }
 
@@ -133,13 +129,18 @@ export async function cloneState(
   if (here) return { kind: 'here', tabId: here.tabId }
   // a review or issue session stays on whatever is checked out
   if (!key && !start.branch) return { kind: 'free' }
-  const working = users.find((s) => !idle(s))
-  if (working) return { kind: 'busy', why: `a working tab is on ${branchIn(working, root)}` }
+  // a session with work not merged yet keeps its checkout: new work would mix into it
+  for (const s of users) {
+    const { stage, why } = sessionStage(s)
+    if (!isReusable(stage)) return { kind: 'busy', why: `"${tabName(s)}" ${stage}: ${why}` }
+  }
   const { current, dirty } = await headState(root, maxAgeMs)
   if (!wanted(current) && dirty) {
     return { kind: 'busy', why: `uncommitted changes on ${current || 'HEAD'}` }
   }
   const own = users.find((s) => s.cwd === root)
+  const live = users.filter((s) => s.claudeActive && s !== own)
+  if (live.length) return { kind: 'busy', why: `"${tabName(live[0])}" has a session in it` }
   return own ? { kind: 'takeover', tabId: own.tabId } : { kind: 'free' }
 }
 

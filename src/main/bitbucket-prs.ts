@@ -69,7 +69,8 @@ export function mergedBitbucketPrs(repo: RepoRef): Promise<BbListing> {
         state: 'MERGED',
         sort: '-updated_on',
         pagelen: String(PAGE),
-        fields: 'next,values.id,values.links.html.href,values.source.branch.name'
+        fields:
+          'next,values.id,values.links.html.href,values.source.branch.name,values.source.commit.hash'
       })
     )
   )

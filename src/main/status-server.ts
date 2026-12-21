@@ -16,7 +16,7 @@ import type {
   TabStatus,
   TurnActivity
 } from '../shared/types'
-import { parseRemote } from '../shared/repo-links'
+import { isTrunkBranch, parseRemote } from '../shared/repo-links'
 import { statusFolders } from '../shared/status-folders'
 import { branchPullRequest } from './pr-links'
 import { ticketStatus } from './ticket-status'
@@ -941,6 +941,23 @@ export async function firstRemoteUrl(cwd: string): Promise<string | null> {
   return first ? runGit(cwd, ['remote', 'get-url', first]) : null
 }
 
+/** Commits on HEAD that origin's main branch lacks; null without such a branch. */
+async function aheadOfMain(cwd: string): Promise<number | null> {
+  const head = await runGit(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])
+  for (const ref of [head, 'origin/main', 'origin/master']) {
+    if (!ref) continue
+    const count = await runGit(cwd, ['rev-list', '--count', `${ref}..HEAD`])
+    if (count !== null) return parseInt(count, 10) || 0
+  }
+  return null
+}
+
+/** Commits on HEAD that `commit` lacks; null when `commit` isn't here. */
+async function countAfter(cwd: string, commit: string): Promise<number | null> {
+  const count = await runGit(cwd, ['rev-list', '--count', `${commit}..HEAD`])
+  return count === null ? null : parseInt(count, 10) || 0
+}
+
 async function gitInfo(cwd: string): Promise<GitInfo | null> {
   const branch = await runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])
   if (branch === null) return null
@@ -966,8 +983,13 @@ async function gitInfo(cwd: string): Promise<GitInfo | null> {
       }
     }
   }
+  // a trunk branch with an upstream (develop) is measured against it, not main
+  const ahead =
+    upstream && isTrunkBranch(branch) && branch !== 'HEAD' ? unpushed : await aheadOfMain(cwd)
   const repo = parseRemote(remoteUrl ?? '')
   const prs = repo ? branchPullRequest(cwd, repo, branch) : null
+  const mergedHead = prs?.merged?.head
+  const afterMerge = mergedHead ? await countAfter(cwd, mergedHead) : null
   const pr = prs?.pr ?? null
   return {
     branch,
@@ -978,6 +1000,9 @@ async function gitInfo(cwd: string): Promise<GitInfo | null> {
     prUrl: pr?.url ?? null,
     pr,
     mergedPr: prs?.merged ?? null,
+    prKnown: prs?.known ?? !repo,
+    ahead,
+    afterMerge,
     ticket: ticketStatus(branch),
     hasWorkflows: topLevel ? existsSync(join(topLevel, '.github', 'workflows')) : false
   }

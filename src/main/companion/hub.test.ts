@@ -440,7 +440,7 @@ describe('CompanionHub', () => {
     expect(frames).toContainEqual({
       type: 'error',
       code: 'not-started',
-      message: 'give one of a folder, a board item or a session'
+      message: 'give one of a folder, a board item, a session or a tab to reuse'
     })
     expect(open).toHaveBeenCalledTimes(2)
   })
