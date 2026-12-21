@@ -194,7 +194,9 @@ behind counts — plus your last prompt and a summary of Claude's latest reply.
 `⇧⌘E`, from any window, opens it or brings it to the front (also Mission control's header or the ⌘K palette). It lists your open
 work across Jira (assigned to you, minus Deploy / Beta / Done), Bitbucket (`mendrix`,
 `mendrixmobile`) and GitHub, with each PR's build. A ticket's PRs join its card by branch name,
-and a card with an open session shows it — click to go there.
+and a card with an open session shows it — click to go there. When AI Commander's local board
+runs (`mxam serve --board`, port 5386 or `MX_LOCAL_HELPER_PORT`), the tickets and their status
+come from it, and Mission control's ticket pills too; without it, from Jira.
 
 - Tabs per context, lanes **Needs you / In progress / Waiting / To do**, and toggles to hide lanes
   or item kinds; the choice is remembered. **Handed off** (off by default) shows your PRs whose

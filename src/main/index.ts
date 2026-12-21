@@ -14,12 +14,14 @@ import { TerminalWindows } from './terminal-windows'
 import { PresenceTracker } from './presence'
 import { windowsOf } from './window-order'
 import { appSettings, onAppSettings } from './app-settings'
-import type { TabLaunch, WindowBounds, WorkItem } from '../shared/types'
+import type { TabLaunch, TicketStatus, WindowBounds, WorkItem } from '../shared/types'
 import { closeAllDocsWindows } from './docs-window'
 import { CiPoller } from './ci-status'
 import { recentlyMovedByUs, setTicketFetcher } from './ticket-status'
 import { ReviewQueue } from './review-queue'
 import { WorkBoard } from './work-board'
+import { CommanderBoardClient } from './commander-board'
+import { commanderTicketStatus } from './commander-board-data'
 import { boardDigest, boardItems } from './companion/board-digest'
 import { isWorktree } from './work-start'
 import { BoardWatch } from './board-watch'
@@ -98,12 +100,26 @@ const e2ePoller = new E2ePoller(
   () => appSettings().ciPolling
 )
 
-// opt-in: decrypting the Jira token can raise a keychain prompt
-const applyTicketFetcher = (on: boolean): void => setTicketFetcher(on ? fetchTicketStatus : null)
+// AI Commander's local board (`mxam serve --board`), when it runs on this Mac
+const commander = new CommanderBoardClient()
+
+// a tab's ticket: AI Commander's board first, then Jira — opt-in, as decrypting
+// the Jira token can raise a keychain prompt
 let ticketsOn = appSettings().jiraTicketStatus
-applyTicketFetcher(ticketsOn)
+const lookUpTicket = async (key: string): Promise<TicketStatus | null> => {
+  // a ticket we just moved: past both caches, so the pill shows where it went
+  const moved = recentlyMovedByUs(key)
+  if (moved && ticketsOn) return fetchTicketStatus(key)
+  const known = await commander.get({ maxAgeMs: 120_000, fresh: moved })
+  const status = known && commanderTicketStatus(known, key)
+  if (status) return status
+  return ticketsOn ? fetchTicketStatus(key) : null
+}
+setTicketFetcher(lookUpTicket)
 onAppSettings((s) => {
-  if (s.jiraTicketStatus !== ticketsOn) applyTicketFetcher((ticketsOn = s.jiraTicketStatus))
+  if (s.jiraTicketStatus === ticketsOn) return
+  ticketsOn = s.jiraTicketStatus
+  setTicketFetcher(lookUpTicket)
 })
 
 // PRs waiting on my review, for Mission control (and a notification when one turns up)
@@ -139,7 +155,8 @@ const board = new WorkBoard({
   isOpen: () => services.board.isOpen(),
   watching: () => appSettings().boardWatch,
   onChange: (state) => services.board.send('board:update', state),
-  onSwept: (items) => boardWatch.observe(items, services.status.allSnapshots())
+  onSwept: (items) => boardWatch.observe(items, services.status.allSnapshots()),
+  commander: (fresh) => commander.get({ maxAgeMs: 60_000, fresh })
 })
 
 // /ct-claudia-board: what needs you, at most a minute old

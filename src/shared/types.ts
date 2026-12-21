@@ -940,6 +940,8 @@ export interface WorkBoardState {
   worktrees: BoardWorktree[]
   /** sources that failed on the last sweep */
   errors: string[]
+  /** where the tickets came from: AI Commander's local board, else Jira */
+  ticketsFrom?: 'ai-commander' | 'jira' | null
   sweptAt: number | null
   sweeping: boolean
 }

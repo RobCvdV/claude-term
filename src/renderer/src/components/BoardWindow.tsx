@@ -234,7 +234,7 @@ export function BoardWindow(): React.JSX.Element {
           />
           <button
             className="range-btn board-refresh"
-            title="Fetch Jira, Bitbucket and GitHub again"
+            title={`Fetch ${board.ticketsFrom === 'ai-commander' ? 'AI Commander' : 'Jira'}, Bitbucket and GitHub again`}
             onClick={() => window.claudeTerm.refreshBoard()}
             disabled={board.sweeping}
           >
