@@ -32,6 +32,7 @@ function deps(over: Partial<ModCommandDeps> = {}): ModCommandDeps {
     dirs: vi.fn(async () => ['src/', 'docs/']),
     extraDirs: () => [{ name: 'mmxlib', path: '/dev/mmxlib' }],
     askClaudia: vi.fn(() => 1),
+    quietClaudia: vi.fn(() => 1),
     summonClaudia: vi.fn(async (away: boolean) => (away ? 'gone' : 'coming')),
     update: vi.fn(async () => 'Up to date: v1.69.0.'),
     awakeUntil: () => null,
@@ -96,6 +97,16 @@ describe('runModCommand', () => {
     expect(d.submit).toHaveBeenCalledWith('t', 'Look at MTX-12')
     expect(r.text).toBe('Created bugfix/MTX-12-fix-the-login')
     expect((await runModCommand(d, 't', 'ct-pickup', 'login')).text).toMatch(/^Usage/)
+  })
+
+  it('/ct-quiet and /ct-quiet-no-more hush Claudia, or say she is not there', async () => {
+    const d = deps()
+    expect((await runModCommand(d, 't', 'ct-quiet', '')).text).toMatch(/keeps quiet/)
+    expect(d.quietClaudia).toHaveBeenCalledWith(true)
+    await runModCommand(d, 't', 'ct-quiet-no-more', '')
+    expect(d.quietClaudia).toHaveBeenLastCalledWith(false)
+    const none = deps({ quietClaudia: () => 0 })
+    expect((await runModCommand(none, 't', 'ct-quiet', '')).text).toBe("Claudia isn't connected.")
   })
 
   it('/claudia-* asks Claudia, or says she is not there', async () => {

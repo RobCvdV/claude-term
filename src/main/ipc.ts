@@ -1683,6 +1683,7 @@ export function registerIpc(
   const modCommands: ModCommandDeps = {
     cwd: (tabId) => status.getCwd(tabId),
     askClaudia: (tabId, ask) => services.hub.ask(ask, tabId),
+    quietClaudia: (quiet) => services.hub.quiet(quiet),
     summonClaudia: (away) => summonClaudia(away),
     update: () => updateNow(prepareUpdateQuit),
     awakeUntil: () => {

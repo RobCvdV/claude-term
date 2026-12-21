@@ -51,6 +51,8 @@ export interface ModCommandDeps {
   extraDirs(tabId: TabId): { name: string; path: string }[]
   /** have Claudia look into something; how many devices heard it */
   askClaudia(tabId: TabId, ask: 'status' | 'waiting' | 'board'): number
+  /** have Claudia keep quiet until told otherwise, or talk again; how many heard it */
+  quietClaudia(quiet: boolean): number
   /** start Claudia, or send her away; what happened */
   summonClaudia(away: boolean): Promise<string>
   /** install the newest claude-term, restarting it; what happens */
@@ -108,6 +110,16 @@ export const MOD_COMMANDS = [
   {
     name: 'ct-claudia-board',
     description: 'Claudia: what on the Work board needs you, one card each',
+    hint: ''
+  },
+  {
+    name: 'ct-quiet',
+    description: 'Claudia: say nothing until you let her talk again (/ct-quiet-no-more)',
+    hint: ''
+  },
+  {
+    name: 'ct-quiet-no-more',
+    description: 'Claudia: she may talk again',
     hint: ''
   },
   {
@@ -220,6 +232,14 @@ export async function runModCommand(
         name === 'ct-claudia-status' ? 'status' : name === 'ct-claudia-board' ? 'board' : 'waiting'
       const heard = deps.askClaudia(tabId, ask)
       return { text: heard ? 'Asked Claudia.' : "Claudia isn't connected." }
+    }
+    case 'ct-quiet':
+    case 'ct-quiet-no-more': {
+      const quiet = name === 'ct-quiet'
+      if (!deps.quietClaudia(quiet)) return { text: "Claudia isn't connected." }
+      return {
+        text: quiet ? 'Claudia keeps quiet until /ct-quiet-no-more.' : 'Claudia may talk again.'
+      }
     }
     case 'ct-summon-claudia': {
       if (arg && arg !== 'away') return { text: 'Usage: /ct-summon-claudia [away]' }

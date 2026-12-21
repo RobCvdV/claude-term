@@ -297,15 +297,16 @@ function Guide(): React.JSX.Element {
           in a plain terminal tab, type the branch or ticket in ⌘K instead. With Claudia paired,{' '}
           <code>/ct-claudia-status</code> has her say where this session is at,{' '}
           <code>/ct-claudia-waiting</code> which sessions are waiting for you, and{' '}
-          <code>/ct-claudia-board</code> what on the Work board needs you.{' '}
-          <code>/ct-summon-claudia</code> starts her (<code>away</code> sends her off), as do{' '}
-          <i>Summon Claudia</i> and <i>Send Claudia Away</i> in the app menu.{' '}
-          <code>/ct-update</code> installs the newest claude-term; it restarts and your tabs reopen.{' '}
-          <code>/ct-awake 19:00</code> (or <code>2h</code>) keeps the Mac awake until then, and{' '}
-          <code>/ct-awake off</code> lets it sleep again, as does the status bar&apos;s keep-awake
-          clock, which also holds the daily times; nothing else in the app holds it awake. All of
-          the app&apos;s own commands start with <code>/ct-</code>, so Claude Code&apos;s commands
-          never hide one.
+          <code>/ct-claudia-board</code> what on the Work board needs you. <code>/ct-quiet</code>{' '}
+          has her say nothing, as in a meeting, until <code>/ct-quiet-no-more</code>, her 🤫 button
+          or you tell her she can talk. <code>/ct-summon-claudia</code> starts her (
+          <code>away</code> sends her off), as do <i>Summon Claudia</i> and <i>Send Claudia Away</i>{' '}
+          in the app menu. <code>/ct-update</code> installs the newest claude-term; it restarts and
+          your tabs reopen. <code>/ct-awake 19:00</code> (or <code>2h</code>) keeps the Mac awake
+          until then, and <code>/ct-awake off</code> lets it sleep again, as does the status
+          bar&apos;s keep-awake clock, which also holds the daily times; nothing else in the app
+          holds it awake. All of the app&apos;s own commands start with <code>/ct-</code>, so Claude
+          Code&apos;s commands never hide one.
         </p>
       </section>
       <section>
