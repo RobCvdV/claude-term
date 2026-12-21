@@ -115,7 +115,8 @@ Settings (or ⌘K → **Use the prompt box**) for an editor under the terminal:
   branch and moves to Active. `/ct-claudia-status`,
   `/ct-claudia-waiting` and `/ct-claudia-board` ask [Claudia](https://github.com/RobCvdV/ai-face),
   when she is paired, to tell you where this session is at, which sessions are waiting for
-  you, or what on the Work board needs you. `/ct-summon-claudia` starts her installed app
+  you, or what on the Work board needs you. `/ct-quiet` has her say nothing until
+  `/ct-quiet-no-more`, her 🤫 button or you tell her she can talk. `/ct-summon-claudia` starts her installed app
   (`away` sends her off), as do **Summon Claudia** and **Send Claudia Away** in the app
   menu; `CLAUDIA_DIR` runs her from a checkout instead.
 

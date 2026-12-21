@@ -304,6 +304,13 @@ export class CompanionHub {
       this.deps.server.sendTo(deviceId, { type: 'presence', ...presence })
   }
 
+  /** Have the assistants keep quiet until told otherwise, or talk again; how many heard it. */
+  quiet(quiet: boolean): number {
+    for (const deviceId of this.assistants.keys())
+      this.deps.server.sendTo(deviceId, { type: 'quiet', quiet })
+    return this.assistants.size
+  }
+
   /** The hold or its daily times changed: every device's clock shows it. */
   awakeChanged(): void {
     if (this.deps.awake)

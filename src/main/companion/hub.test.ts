@@ -342,6 +342,17 @@ describe('CompanionHub', () => {
     expect(server.broadcasts.some((f) => f.type === 'presence')).toBe(false)
   })
 
+  it('tells only assistants to keep quiet, and how many heard it', () => {
+    const { hub, server } = setup()
+    expect(hub.quiet(true)).toBe(0)
+    const claudia = { app: 'claudia', port: 7438, version: '0.1.0', channel: 'dev' as const }
+    server.onFrame('claudia', { type: 'assistant', assistant: claudia } as never)
+    expect(hub.quiet(false)).toBe(1)
+    expect(server.sent.filter((s) => s.frame.type === 'quiet')).toEqual([
+      { deviceId: 'claudia', frame: { type: 'quiet', quiet: false } }
+    ])
+  })
+
   it('answers a session list request', () => {
     const { server } = setup()
     server.onFrame('d1', { type: 'sessions' } as never)
