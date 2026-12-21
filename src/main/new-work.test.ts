@@ -1,0 +1,88 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'child_process'
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+
+vi.mock('./app-settings', () => ({ appSettings: () => ({}) }))
+
+import type { GitInfo, TabStatus } from '../shared/types'
+import { folderBusy, freshWorktree, toMainBranch } from './new-work'
+
+const clean = { branch: 'main', changed: 0, unpushed: 0, ahead: 0, prKnown: true } as GitInfo
+const tab = (over: Partial<TabStatus>): TabStatus =>
+  ({
+    tabId: 't1',
+    cwd: '/src/app',
+    claudeActive: true,
+    activity: 'idle',
+    git: clean,
+    extraRepos: [],
+    sessionName: 'Login fix',
+    ...over
+  }) as TabStatus
+const onMain = { branch: 'main', dirty: false }
+
+describe('folderBusy', () => {
+  it('is free for a clean checkout on main with no session in it', () => {
+    expect(folderBusy('/src/app', [], onMain, null)).toBeNull()
+    expect(folderBusy('/src/app', [tab({ claudeActive: false })], onMain, null)).toBeNull()
+  })
+
+  it('names what holds it', () => {
+    const pr = { number: 3, review: 'pending', draft: false } as GitInfo['pr']
+    const review = tab({ git: { ...clean, branch: 'fix/x', pr } })
+    expect(folderBusy('/src/app', [review], onMain, null)).toBe(
+      '"Login fix" in-review: PR #3 open, waiting for review'
+    )
+    expect(folderBusy('/src/app', [tab({})], onMain, null)).toBe('"Login fix" has a session in it')
+    expect(folderBusy('/src/app', [], { branch: 'fix/x', dirty: false }, null)).toBe(
+      'it is on fix/x'
+    )
+    expect(folderBusy('/src/app', [], { branch: 'main', dirty: true }, null)).toBe(
+      'it has uncommitted changes'
+    )
+    expect(folderBusy('/src/app', [], onMain, 'held')).toBe('held')
+  })
+})
+
+describe('worktrees and main for new work', () => {
+  let dir = ''
+  let origin = ''
+  let app = ''
+  const git = (cwd: string, ...args: string[]): string =>
+    execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], {
+      encoding: 'utf8'
+    }).trim()
+
+  beforeAll(() => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), 'new-work-')))
+    origin = join(dir, 'origin')
+    execFileSync('git', ['init', '-q', '-b', 'main', origin])
+    git(origin, 'commit', '-q', '--allow-empty', '-m', 'init')
+    execFileSync('git', ['clone', '-q', origin, join(dir, 'app')])
+    app = join(dir, 'app')
+    git(app, 'switch', '-q', '-c', 'fix/x')
+    git(app, 'commit', '-q', '--allow-empty', '-m', 'fix')
+    git(origin, 'commit', '-q', '--allow-empty', '-m', 'later')
+  })
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('makes a worktree at origin main, beside the clone', async () => {
+    const res = await freshWorktree(app, 'Add the login page', 'it is on fix/x')
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.dir).toBe(join(dir, '.worktrees', 'app', 'add-the-login-page'))
+    expect(git(res.dir, 'rev-parse', 'HEAD')).toBe(git(origin, 'rev-parse', 'HEAD'))
+    expect(res.note).toContain('because it is on fix/x')
+    const again = await freshWorktree(app, 'Add the login page', 'x')
+    expect(again.ok && again.dir).toBe(`${res.dir}-2`)
+    expect(existsSync(res.dir)).toBe(true)
+  })
+
+  it('puts a clean clone back on an up-to-date main', async () => {
+    expect(await toMainBranch(app)).toEqual({ ok: true })
+    expect(git(app, 'branch', '--show-current')).toBe('main')
+    expect(git(app, 'rev-parse', 'HEAD')).toBe(git(origin, 'rev-parse', 'HEAD'))
+  })
+})

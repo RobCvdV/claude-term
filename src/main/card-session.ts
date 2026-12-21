@@ -109,28 +109,38 @@ export async function startFromCard(
   deps: CardSessionDeps,
   from: BrowserWindow | null,
   itemId: string,
-  /** `auto`: an assistant asked; pick a usable clone instead of showing the menu */
+  /** `auto`: an assistant asked; pick a usable clone, else make a worktree, instead of showing the menu */
   pick: boolean | 'auto',
   /** added to the first prompt, e.g. what an assistant was asked to have it do */
   extra?: string
-): Promise<ActionResult> {
+): Promise<ActionResult & { folder?: string; worktree?: boolean }> {
   const item = deps.item(itemId)
   if (!item) return { ok: false, error: 'the card is no longer on the board' }
   if (!item.starts.length) return { ok: false, error: 'no local clone of this repo found' }
   const snaps = deps.snapshots()
   const states = await Promise.all(item.starts.map((s) => cloneState(item, s, snaps)))
   const direct = !pick && item.starts[0].sure && states[0].kind !== 'busy'
-  const choice = direct
+  const busy = (): string =>
+    item.starts
+      .map((s, i) => {
+        const st = states[i]
+        return `${basename(s.root)}: ${st.kind === 'busy' ? st.why : st.kind}`
+      })
+      .join('; ')
+  let choice: Choice | null = direct
     ? { start: item.starts[0], state: states[0] }
     : pick === 'auto'
       ? autoChoice(item, states)
       : await choose(from, item, states)
-  if (!choice && pick === 'auto') {
-    const why = item.starts.map((s, i) => {
-      const st = states[i]
-      return `${basename(s.root)}: ${st.kind === 'busy' ? st.why : st.kind}`
-    })
-    return { ok: false, error: `every clone is busy (${why.join('; ')})` }
+  // an assistant can't answer the clash dialog a new tab would show
+  const held =
+    pick === 'auto' && choice && 'state' in choice && choice.state.kind !== 'takeover'
+      ? deps.heldBy?.(choice.start.root)
+      : null
+  // every clone is taken: new work gets a worktree of its own instead of mixing in
+  if (pick === 'auto' && (!choice || held)) {
+    const base = item.starts.find((s) => !isWorktree(s.root)) ?? item.starts[0]
+    choice = { worktreeOf: base.root }
   }
   if (!choice) return { ok: false }
 
@@ -138,9 +148,15 @@ export async function startFromCard(
   let state: CloneState
   let note = ''
   let setup: string | undefined
+  let worktree = false
   if ('worktreeOf' in choice) {
     const wt = await addWorktree(item, choice.worktreeOf)
-    if (!wt.ok) return wt
+    if (!wt.ok) {
+      return pick === 'auto'
+        ? { ok: false, error: `every clone is busy (${busy()}); no worktree: ${wt.error}` }
+        : wt
+    }
+    worktree = true
     ;({ start } = wt)
     state = await cloneState(item, start, snaps)
     const repo = (await remoteOf(choice.worktreeOf))?.repo
@@ -155,9 +171,8 @@ export async function startFromCard(
     return { ok: true }
   }
 
-  // an assistant can't answer the clash dialog a new tab would show
-  const held = pick === 'auto' && state.kind !== 'takeover' ? deps.heldBy?.(start.root) : null
-  if (held) return { ok: false, error: held }
+  const heldNow = pick === 'auto' && state.kind !== 'takeover' ? deps.heldBy?.(start.root) : null
+  if (heldNow) return { ok: false, error: heldNow }
   const res = await prepareStart(item, start, snaps, [note, extra].filter(Boolean).join('\n\n'))
   if (!res.ok) return res
   const launch = { prompt: res.prompt || undefined, setup }
@@ -173,9 +188,8 @@ export async function startFromCard(
     win.webContents.send('folder:openTab', res.cwd, launch, res.resume)
   }
   deps.refresh()
-  return res.warnings.length
-    ? { ok: true, error: `Jira: ${res.warnings.join('; ')}` }
-    : { ok: true }
+  const started = { ok: true, folder: res.cwd, worktree }
+  return res.warnings.length ? { ...started, error: `Jira: ${res.warnings.join('; ')}` } : started
 }
 
 /** The worktrees ▶ session made, to remove: those that can go first, without asking. */

@@ -37,14 +37,14 @@ export function branchPullRequest(
   cwd: string,
   repo: RepoRef,
   branch: string
-): { pr: BranchPr | null; merged: MergedPr | null } {
-  if (isTrunkBranch(branch)) return { pr: null, merged: null }
+): { pr: BranchPr | null; merged: MergedPr | null; known: boolean } {
+  if (isTrunkBranch(branch)) return { pr: null, merged: null, known: true }
   const key = `${repo.host}/${repo.owner}/${repo.repo}#${branch}`
   const entry = cache.get(key)
   if (!entry || (entry.expiresAt < Date.now() && !entry.inflight)) {
     void refresh(key, cwd, repo, branch)
   }
-  return { pr: entry?.pr ?? null, merged: entry?.merged ?? null }
+  return { pr: entry?.pr ?? null, merged: entry?.merged ?? null, known: !!entry?.expiresAt }
 }
 
 async function refresh(key: string, cwd: string, repo: RepoRef, branch: string): Promise<void> {

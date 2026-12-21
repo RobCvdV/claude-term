@@ -941,6 +941,17 @@ export async function firstRemoteUrl(cwd: string): Promise<string | null> {
   return first ? runGit(cwd, ['remote', 'get-url', first]) : null
 }
 
+/** Commits on HEAD that origin's main branch lacks; null without such a branch. */
+async function aheadOfMain(cwd: string): Promise<number | null> {
+  const head = await runGit(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])
+  for (const ref of [head, 'origin/main', 'origin/master']) {
+    if (!ref) continue
+    const count = await runGit(cwd, ['rev-list', '--count', `${ref}..HEAD`])
+    if (count !== null) return parseInt(count, 10) || 0
+  }
+  return null
+}
+
 async function gitInfo(cwd: string): Promise<GitInfo | null> {
   const branch = await runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])
   if (branch === null) return null
@@ -966,6 +977,7 @@ async function gitInfo(cwd: string): Promise<GitInfo | null> {
       }
     }
   }
+  const ahead = await aheadOfMain(cwd)
   const repo = parseRemote(remoteUrl ?? '')
   const prs = repo ? branchPullRequest(cwd, repo, branch) : null
   const pr = prs?.pr ?? null
@@ -978,6 +990,8 @@ async function gitInfo(cwd: string): Promise<GitInfo | null> {
     prUrl: pr?.url ?? null,
     pr,
     mergedPr: prs?.merged ?? null,
+    prKnown: prs?.known ?? !repo,
+    ahead,
     ticket: ticketStatus(branch),
     hasWorkflows: topLevel ? existsSync(join(topLevel, '.github', 'workflows')) : false
   }

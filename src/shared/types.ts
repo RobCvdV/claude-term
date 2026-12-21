@@ -74,8 +74,12 @@ export interface GitInfo {
   prUrl: string | null
   /** review state of that PR (same lookup as prUrl) */
   pr: BranchPr | null
-  /** without an open PR: the branch's last merged one, for ticket branches only */
+  /** without an open PR: the branch's last merged one */
   mergedPr: { number: number; url: string } | null
+  /** the PR lookup has answered at least once, so a null pr/mergedPr means none */
+  prKnown?: boolean
+  /** commits not in origin's main branch; null when it can't be compared */
+  ahead?: number | null
   /** Jira status of the branch's ticket, when Jira is connected */
   ticket: TicketStatus | null
   /** repo has .github/workflows — drives the Actions link */
