@@ -66,6 +66,9 @@ async function mainRef(root: string): Promise<string> {
   throw new Error('no main branch on origin')
 }
 
+/** A big repo with LFS files checks out slowly. */
+const WORKTREE_ADD_MS = 180_000
+
 /** A new worktree of `folder`'s repo, detached at origin's main branch, for new work. */
 export async function freshWorktree(
   folder: string,
@@ -78,7 +81,7 @@ export async function freshWorktree(
     const parent = join(dirname(root), '.worktrees', basename(root), slug(name))
     let dir = parent
     for (let i = 2; existsSync(dir); i++) dir = `${parent}-${i}`
-    await git(root, ['worktree', 'add', '--detach', dir, base], 60_000)
+    await git(root, ['worktree', 'add', '--detach', dir, base], WORKTREE_ADD_MS)
     const repo = (await remoteOf(root))?.repo
     const setup = (repo && appSettings().worktreeSetup?.[repo]) || undefined
     const note =

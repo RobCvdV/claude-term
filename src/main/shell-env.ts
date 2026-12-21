@@ -24,8 +24,22 @@ export async function loginShellEnv(): Promise<NodeJS.ProcessEnv> {
       resolve(parsed)
     })
   })
-  cachedEnv = { ...process.env, ...env }
+  const PATH = withLoginPath(env.PATH, process.env.PATH)
+  cachedEnv = { ...process.env, ...env, PATH }
+  // every child, git included, needs it: git runs filters like git-lfs from PATH
+  process.env.PATH = PATH
   return cachedEnv
+}
+
+/** Where Homebrew puts tools; kept on PATH even when the login shell can't be read. */
+const TOOL_DIRS = ['/opt/homebrew/bin', '/usr/local/bin']
+
+/** The login shell's PATH, then what the app had, then the tool dirs, without repeats. */
+export function withLoginPath(login: string | undefined, current: string | undefined): string {
+  const dirs = [login, current, TOOL_DIRS.join(delimiter)].flatMap((p) =>
+    (p ?? '').split(delimiter)
+  )
+  return [...new Set(dirs.filter(Boolean))].join(delimiter)
 }
 
 /** The login-shell env once loginShellEnv() has resolved, else process.env. */

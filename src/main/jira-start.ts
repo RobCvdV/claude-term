@@ -8,9 +8,19 @@ import { branchNameFor, findTicketBranch, startPrompt } from './jira-todo-data'
 export function git(cwd: string, args: string[], timeout = 10_000): Promise<string> {
   return new Promise((resolve, reject) =>
     execFile('git', ['-C', cwd, ...args], { timeout, encoding: 'utf8' }, (err, stdout, stderr) =>
-      err ? reject(new Error((stderr || err.message).trim())) : resolve(stdout.trim())
+      err
+        ? reject(new Error(gitError(args, (stderr || err.message).trim(), err.killed)))
+        : resolve(stdout.trim())
     )
   )
+}
+
+/** git's error in words, for the failures whose raw text doesn't say what to do. */
+export function gitError(args: string[], text: string, killed = false): string {
+  if (/git-lfs\b.*not found/i.test(text))
+    return 'the repository uses Git LFS, but git-lfs was not found (install it with "brew install git-lfs")'
+  if (killed) return `git ${args[0]} took too long and was stopped${text ? `: ${text}` : ''}`
+  return text
 }
 
 const refs = async (cwd: string, prefix: string): Promise<string[]> =>
