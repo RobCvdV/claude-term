@@ -1,19 +1,38 @@
-import { readFileSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 import { homedir } from 'os'
-import { isAbsolute, join, resolve } from 'path'
+import { basename, dirname, isAbsolute, join, resolve } from 'path'
+
+/** The main checkout's root when `cwd` is in a linked worktree, else its own; null outside git. */
+function mainCheckout(cwd: string): string | null {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    const git = join(dir, '.git')
+    if (existsSync(git)) {
+      try {
+        const gitDir = resolve(dir, /^gitdir: (.+)/.exec(readFileSync(git, 'utf8'))![1].trim())
+        const common = resolve(gitDir, readFileSync(join(gitDir, 'commondir'), 'utf8').trim())
+        return basename(common) === '.git' ? dirname(common) : dir
+      } catch {
+        return dir // a folder: the main checkout itself
+      }
+    }
+    if (dir === dirname(dir)) return null
+  }
+}
 
 /**
  * additionalDirectories from the project's own settings files. The statusline
  * payload's added_dirs only carries runtime /add-dir entries — settings-sourced
  * working dirs never appear there, so the status bar must learn them from the
- * files. Comment-bearing settings files fail JSON.parse and are skipped.
+ * files. A worktree's session gets the main checkout's local settings.
+ * Comment-bearing settings files fail JSON.parse and are skipped.
  */
 export function settingsAddedDirs(cwd: string): string[] {
   const out: string[] = []
-  for (const file of ['settings.json', 'settings.local.json']) {
+  const local = [cwd, mainCheckout(cwd) ?? cwd].map((d) => join(d, '.claude/settings.local.json'))
+  for (const file of new Set([join(cwd, '.claude/settings.json'), ...local])) {
     let dirs: unknown
     try {
-      const parsed = JSON.parse(readFileSync(join(cwd, '.claude', file), 'utf8')) as {
+      const parsed = JSON.parse(readFileSync(file, 'utf8')) as {
         permissions?: { additionalDirectories?: unknown }
       }
       dirs = parsed.permissions?.additionalDirectories

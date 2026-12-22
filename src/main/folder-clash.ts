@@ -1,4 +1,5 @@
 import type { HookEvent, TabId, TabStatus } from '../shared/types'
+import { writtenPaths } from './shell-writes'
 
 /** The session already writing in a folder another one wants. */
 export interface Holder {
@@ -36,7 +37,7 @@ export function overlaps(
   return true
 }
 
-/** Its own folder and what it /add-dir'd; the settings' extra folders are shared by design. */
+/** Its own folder and what it /add-dir'd; the settings' extra folders count once it writes there. */
 export function writingFolders(
   s: Pick<TabStatus, 'cwd' | 'addedDirs'>,
   fromSettings: (cwd: string) => string[]
@@ -54,6 +55,8 @@ export interface GuardDeps {
   fromSettings: (cwd: string) => string[]
   /** a git checkout's root: a nested one is other work */
   isCheckout: (dir: string) => boolean
+  /** nothing uncommitted in the checkout */
+  isClean: (dir: string) => boolean
   home: string
   /** asks the developer; `tabId` null while the tab isn't open yet */
   ask: (tabId: TabId | null, holder: Holder, kind: ClashKind) => Promise<ClashChoice>
@@ -77,11 +80,8 @@ const readOnlyThere = (folders: string[]): string =>
 /** Manual: every change waits for the developer's yes. Any other mode makes changing easier. */
 const MANUAL = 'default'
 
-const pathIn = (input: unknown): string | null => {
-  const o = (input ?? {}) as Record<string, unknown>
-  const p = o.file_path ?? o.notebook_path
-  return typeof p === 'string' && p ? p : null
-}
+/** a checkout a session wrote in is free again after this long without a write, once it's clean */
+export const CLAIM_QUIET_MS = 30 * 60_000
 
 const WRITABLE_NOTE =
   'claude-term: this session is no longer read-only: no other session writes in its folder now.'
@@ -96,8 +96,9 @@ interface Blocked {
  * One writing session per folder. A second session that starts in a folder
  * another one writes in is blocked until the developer sends it to that tab,
  * into a new worktree, or makes it read-only; an /add-dir'd folder another one
- * writes in waits until it is used read-only or removed again. Read-only is a
- * promise the session is told about, not enforced.
+ * writes in waits until it is used read-only or removed again. Any other
+ * checkout is the first session's that writes there, until it ends or leaves it
+ * clean and quiet; what writes there from another one asks the developer.
  */
 export class FolderGuard {
   /** each tab's own session, as its SessionStart said (the statusline's id comes late) */
@@ -110,6 +111,8 @@ export class FolderGuard {
   private seen = new Map<TabId, string[]>()
   /** extra folders a session uses read-only, by session id */
   private readOnlyIn = new Map<string, string[]>()
+  /** checkouts outside its own folders that the tab's session wrote in, and when it last did */
+  private claims = new Map<TabId, Map<string, number>>()
   /** the permission mode the tab's session last reported */
   private modes = new Map<TabId, string>()
 
@@ -124,7 +127,14 @@ export class FolderGuard {
 
   closed(tabId: TabId): void {
     for (const set of [this.restored, this.wantReadOnly, this.asking]) set.delete(tabId)
-    for (const map of [this.sessions, this.blocked, this.notes, this.seen, this.modes]) {
+    for (const map of [
+      this.sessions,
+      this.blocked,
+      this.notes,
+      this.seen,
+      this.modes,
+      this.claims
+    ]) {
       map.delete(tabId)
     }
   }
@@ -140,11 +150,34 @@ export class FolderGuard {
       if (s.tabId === self || !s.claudeActive || !id) continue
       if (this.deps.isReadOnly(id) || this.blocked.has(s.tabId)) continue
       const shared = this.readOnlyIn.get(id) ?? []
-      for (const theirs of writingFolders(s, this.deps.fromSettings)) {
+      const claimed = [...(this.claims.get(s.tabId)?.keys() ?? [])]
+      for (const theirs of [...writingFolders(s, this.deps.fromSettings), ...claimed]) {
         if (shared.some((f) => this.overlap(f, theirs))) continue
         const mine = folders.find((f) => this.overlap(f, theirs))
-        if (mine) return { tabId: s.tabId, name: this.deps.name(s.tabId), folder: mine }
+        if (mine && !this.lapsed(s.tabId, theirs))
+          return { tabId: s.tabId, name: this.deps.name(s.tabId), folder: mine }
       }
+    }
+    return null
+  }
+
+  /** Whether the tab's claim on `folder` is over; its own folders never lapse. */
+  private lapsed(tabId: TabId, folder: string): boolean {
+    const claims = this.claims.get(tabId)
+    const at = claims?.get(folder)
+    if (!claims || at === undefined || Date.now() - at < CLAIM_QUIET_MS) return false
+    if (this.deps.isClean(folder)) return claims.delete(folder)
+    // work left behind there: looked at again after as long
+    claims.set(folder, Date.now())
+    return false
+  }
+
+  /** The checkout `path` is in; null outside one, home itself included. */
+  private checkoutOf(path: string): string | null {
+    const home = trim(this.deps.home)
+    for (let dir = trim(path); dir.includes('/') && dir !== home;) {
+      if (this.deps.isCheckout(dir)) return dir
+      dir = dir.slice(0, dir.lastIndexOf('/'))
     }
     return null
   }
@@ -172,6 +205,7 @@ export class FolderGuard {
       // /clear and /resume swap the tab's session; a background agent's start is not the tab's
       if (prev !== evt.session_id && (evt.source === 'clear' || evt.source === 'resume')) {
         this.sessions.set(tabId, evt.session_id)
+        this.claims.delete(tabId)
         if (evt.source === 'clear' && this.deps.isReadOnly(prev)) {
           this.deps.setReadOnly(evt.session_id, true)
         }
@@ -192,6 +226,7 @@ export class FolderGuard {
       this.sessions.delete(tabId)
       this.modes.delete(tabId)
       this.seen.delete(tabId)
+      this.claims.delete(tabId)
       this.blocked.delete(tabId)
       this.deps.changed(tabId)
     } else {
@@ -290,9 +325,9 @@ export class FolderGuard {
   /** The guard's part of a hook reply: a block, a forced ask, or notes for the model. */
   hookReply(tabId: TabId, evt: HookEvent): Record<string, unknown> | null {
     const own = this.sessions.get(tabId)
+    if (evt.hook_event_name === 'PreToolUse') return this.writeAsk(tabId, own, evt)
     // a background agent started from this tab fires its hooks here too
     if (own && evt.session_id && evt.session_id !== own) return null
-    if (evt.hook_event_name === 'PreToolUse') return this.editAsk(tabId, own, evt)
     if (evt.hook_event_name !== 'UserPromptSubmit') return null
     const mode =
       typeof evt.permission_mode === 'string' ? evt.permission_mode : this.modes.get(tabId)
@@ -334,26 +369,55 @@ export class FolderGuard {
       : null
   }
 
-  /** A read-only session's file edit always waits for the developer, in any mode. */
-  private editAsk(
+  /**
+   * Writing where another session writes waits for the developer, in any mode,
+   * and so does every file edit of a read-only session. A checkout no one
+   * writes in becomes this session's.
+   */
+  private writeAsk(
     tabId: TabId,
     own: string | undefined,
     evt: HookEvent
   ): Record<string, unknown> | null {
-    const path = pathIn(evt.tool_input)
-    const shared = own ? (this.readOnlyIn.get(own) ?? []) : []
-    const where = this.readOnly(tabId)
-      ? 'this session is read-only'
-      : path && shared.some((f) => this.overlap(f, path))
-        ? `${path} is in a folder this session uses read-only`
-        : null
-    if (!where) return null
+    const background = !!own && !!evt.session_id && evt.session_id !== own
+    const s = this.deps.snapshot(tabId)
+    if (!s) return null
+    const paths = writtenPaths(evt.tool_name, evt.tool_input, evt.cwd, this.deps.home)
+    // its own folders were settled when it started, or when they were added
+    const mine = writingFolders(s, this.deps.fromSettings)
+    const elsewhere = paths.filter((p) => !mine.some((f) => this.overlap(f, p)))
+    const shared = own && !background ? (this.readOnlyIn.get(own) ?? []) : []
+    const used = paths.find((p) => shared.some((f) => this.overlap(f, p)))
+    const holder = this.holderFor(elsewhere, tabId)
+    const where =
+      !background && this.readOnly(tabId) && (evt.tool_name !== 'Bash' || paths.length)
+        ? 'this session is read-only; another session writes there.'
+        : used
+          ? `${used} is in a folder this session uses read-only; another session writes there.`
+          : holder
+            ? `"${holder.name}" writes in ${this.checkoutOf(holder.folder) ?? holder.folder}.` +
+              ' Work in a git worktree of your own instead.'
+            : null
+    if (!where) {
+      this.claim(tabId, elsewhere)
+      return null
+    }
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         permissionDecision: 'ask',
-        permissionDecisionReason: `claude-term: ${where}; another session writes there.`
+        permissionDecisionReason: `claude-term: ${where}`
       }
+    }
+  }
+
+  private claim(tabId: TabId, paths: string[]): void {
+    for (const path of paths) {
+      const checkout = this.checkoutOf(path)
+      // a tool's own folder (~/.ai-commander): every session writes there
+      if (!checkout || checkout.startsWith(`${trim(this.deps.home)}/.`)) continue
+      const claims = this.claims.get(tabId) ?? new Map<string, number>()
+      this.claims.set(tabId, claims.set(checkout, Date.now()))
     }
   }
 }

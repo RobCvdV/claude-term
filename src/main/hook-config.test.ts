@@ -35,8 +35,8 @@ describe('buildHooks', () => {
     expect(hooks.PermissionRequest[0].matcher).toBeUndefined()
   })
 
-  it('sees file edits on a short timeout, so a read-only session can make them ask', () => {
-    expect(hooks.PreToolUse[1].matcher).toBe('Edit|Write|MultiEdit|NotebookEdit')
+  it('sees edits and shell commands on a short timeout, so writing in a taken folder asks', () => {
+    expect(hooks.PreToolUse[1].matcher).toBe('Edit|Write|MultiEdit|NotebookEdit|Bash')
     expect(hooks.PreToolUse[1].hooks[0].timeout).toBe(REPORTING_TIMEOUT_S)
   })
 

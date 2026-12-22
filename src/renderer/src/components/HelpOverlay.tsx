@@ -233,10 +233,15 @@ function Guide(): React.JSX.Element {
           too, until you use it read-only or drop it again with <code>/ct-remove-dir</code>. Until
           you choose, the session&apos;s prompts are held and the status bar shows{' '}
           <b>⚠ folder in use</b>; click it to choose. A read-only session runs in Manual mode only
-          (a prompt in another mode is held) and every file edit asks you; shell commands you
-          allowed still run. Folders a project&apos;s settings add to every session, and worktrees
-          nested inside a repo, don&apos;t count. Claudia and the phone are told which session holds
-          the folder instead of a dialog.
+          (a prompt in another mode is held) and everything it writes asks you. Claudia and the
+          phone are told which session holds the folder instead of a dialog.
+        </p>
+        <p>
+          Any other checkout, such as an extra folder from a project&apos;s settings, belongs to the
+          first session that writes there, until that session ends or has left it clean and
+          untouched for half an hour. Others can read it, but an edit or a shell command that writes
+          there asks you first. What a script writes by itself goes unseen. A worktree nested inside
+          a repo is a checkout of its own.
         </p>
       </section>
       <section>

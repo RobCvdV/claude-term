@@ -147,7 +147,7 @@ import { summonClaudia } from './claudia'
 import { blankRecord, SessionIndex } from './session-index'
 import { SessionNaming } from './session-naming'
 import { FolderGuard, mergeReplies } from './folder-clash'
-import { addSessionWorktree, askClash } from './folder-clash-actions'
+import { addSessionWorktree, askClash, isClean } from './folder-clash-actions'
 import { transcriptPathFor } from './session-home'
 import { searchSessions } from '../shared/session-search'
 import type { SessionMatch } from 'claude-term-protocol'
@@ -248,6 +248,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     name: (tabId) => naming.display(tabId) ?? windows.titleOf(tabId) ?? 'another session',
     fromSettings: settingsDirs,
     isCheckout: (dir) => existsSync(join(dir, '.git')),
+    isClean,
     home: homedir(),
     ask: (tabId, holder, kind) =>
       askClash(
