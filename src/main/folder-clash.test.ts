@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TabStatus } from '../shared/types'
 import {
+  CLAIM_QUIET_MS,
   FolderGuard,
   mergeReplies,
   overlaps,
@@ -36,6 +37,7 @@ function setup(choice: ClashChoice = 'later', settings: Record<string, string[]>
     name: (id) => `name ${id}`,
     fromSettings: (cwd) => settings[cwd] ?? [],
     isCheckout: (dir) => dir === NESTED_WORKTREE,
+    isClean: vi.fn(() => true),
     home: HOME,
     ask: vi.fn(async () => choice),
     goto: vi.fn(),
@@ -368,6 +370,132 @@ describe('FolderGuard', () => {
     g.put(tab('a'))
     expect(g.guard.holderFor([`${HOME}/Dev/app`])?.name).toBe('name a')
     expect(g.guard.holderFor(['/nowhere'])).toBeNull()
+  })
+})
+
+describe('writing in a folder both get from their settings', () => {
+  const LIB = `${HOME}/Dev/lib`
+  const A = `${HOME}/Dev/app-a`
+  const B = `${HOME}/Dev/app-b`
+
+  // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- inferred fixture
+  function two() {
+    const w = setup('later', { [A]: [LIB], [B]: [LIB] })
+    w.deps.isCheckout = (dir) => [LIB, A, B, `${LIB}-2`, `${HOME}/.ledger`].includes(dir)
+    w.startIn(tab('a', { cwd: A, addedDirs: [LIB] }))
+    w.startIn(tab('b', { cwd: B, addedDirs: [LIB] }))
+    const bash = (tabId: string, command: string, session_id = `s-${tabId}`): unknown =>
+      w.guard.hookReply(tabId, {
+        hook_event_name: 'PreToolUse',
+        session_id,
+        cwd: w.tabs.get(tabId)!.cwd,
+        tool_name: 'Bash',
+        tool_input: { command }
+      })
+    const edit = (tabId: string, file_path: string): unknown =>
+      w.guard.hookReply(tabId, {
+        hook_event_name: 'PreToolUse',
+        session_id: `s-${tabId}`,
+        tool_name: 'Edit',
+        tool_input: { file_path }
+      })
+    return { ...w, bash, edit }
+  }
+  const asks = {
+    hookSpecificOutput: {
+      permissionDecision: 'ask',
+      permissionDecisionReason: expect.stringContaining(`"name a" writes in ${LIB}.`)
+    }
+  }
+
+  it('is the first one to write there; the other one reads on, and asks to write', () => {
+    const w = two()
+    expect(w.bash('b', `cat ${LIB}/x.ts`)).toBeNull()
+    expect(w.edit('a', `${LIB}/src/x.ts`)).toBeNull()
+    expect(w.bash('a', `git -C ${LIB} commit -am x`)).toBeNull()
+    expect(w.edit('b', `${LIB}/other.ts`)).toMatchObject(asks)
+    expect(w.bash('b', 'cd ../lib && git pull')).toMatchObject(asks)
+    expect(w.bash('b', 'cd ../lib && git status')).toBeNull()
+    expect(w.bash('b', 'git -C ../lib worktree add ../lib-2 && touch ../lib-2/x')).toBeNull()
+    expect(w.deps.ask).not.toHaveBeenCalled()
+  })
+
+  describe('once the first one has been quiet there', () => {
+    afterEach(() => void vi.useRealTimers())
+
+    it('is free again, unless it left work behind', () => {
+      vi.useFakeTimers()
+      const w = two()
+      w.edit('a', `${LIB}/x.ts`)
+      vi.advanceTimersByTime(CLAIM_QUIET_MS - 1)
+      expect(w.edit('b', `${LIB}/x.ts`)).toMatchObject(asks)
+      expect(w.deps.isClean).not.toHaveBeenCalled()
+
+      vi.mocked(w.deps.isClean).mockReturnValue(false)
+      vi.advanceTimersByTime(1)
+      expect(w.edit('b', `${LIB}/x.ts`)).toMatchObject(asks)
+      expect(w.edit('b', `${LIB}/x.ts`)).toMatchObject(asks)
+      expect(w.deps.isClean).toHaveBeenCalledTimes(1)
+
+      vi.mocked(w.deps.isClean).mockReturnValue(true)
+      vi.advanceTimersByTime(CLAIM_QUIET_MS)
+      expect(w.edit('b', `${LIB}/x.ts`)).toBeNull()
+      expect(w.edit('a', `${LIB}/x.ts`)).toMatchObject({
+        hookSpecificOutput: { permissionDecision: 'ask' }
+      })
+    })
+  })
+
+  it("asks for a background agent's writes too", () => {
+    const w = two()
+    w.edit('a', `${LIB}/x.ts`)
+    expect(w.bash('b', 'cd ../lib && git pull', 's-agent')).toMatchObject(asks)
+  })
+
+  it('is free again when the first one ends or starts over', () => {
+    const w = two()
+    w.edit('a', `${LIB}/x.ts`)
+    w.put(tab('a', { cwd: A, claudeActive: false }))
+    expect(w.edit('b', `${LIB}/x.ts`)).toBeNull()
+
+    const v = two()
+    v.edit('a', `${LIB}/x.ts`)
+    v.guard.onHook('a', { hook_event_name: 'SessionStart', session_id: 's-new', source: 'clear' })
+    expect(v.edit('b', `${LIB}/x.ts`)).toBeNull()
+  })
+
+  it('asks where a tab has it as its own folder, and stops one starting where it writes', async () => {
+    const w = two()
+    w.edit('a', `${LIB}/x.ts`)
+    w.startIn(tab('c', { cwd: LIB }))
+    await w.settle()
+    expect(w.guard.clash('c')?.tabId).toBe('a')
+
+    const v = two()
+    v.startIn(tab('c', { cwd: LIB }))
+    expect(v.edit('a', `${LIB}/x.ts`)).toMatchObject({
+      hookSpecificOutput: { permissionDecision: 'ask' }
+    })
+  })
+
+  it("never asks about its own folder, nor claims a tool's or what is no checkout", () => {
+    const w = two()
+    w.guard.opened('r', { restored: true })
+    w.startIn(tab('r', { cwd: A }))
+    expect(w.edit('r', `${A}/x.ts`)).toBeNull()
+    expect(w.edit('a', `${HOME}/.claude/x.md`)).toBeNull()
+    expect(w.edit('b', `${HOME}/.claude/x.md`)).toBeNull()
+    expect(w.bash('a', 'cd ~/.ledger && git commit -am x')).toBeNull()
+    expect(w.bash('b', 'cd ~/.ledger && git commit -am x')).toBeNull()
+  })
+
+  it("a read-only session's writing commands ask as well", () => {
+    const w = two()
+    w.readOnly.add('s-b')
+    expect(w.bash('b', 'git commit -am x')).toMatchObject({
+      hookSpecificOutput: { permissionDecision: 'ask' }
+    })
+    expect(w.bash('b', 'git status')).toBeNull()
   })
 })
 

@@ -38,4 +38,17 @@ describe('settingsAddedDirs', () => {
     write('settings.local.json', { permissions: { additionalDirectories: 'nope' } })
     expect(settingsAddedDirs(cwd)).toEqual([])
   })
+
+  it("gives a worktree the main checkout's local settings, not its shared ones", () => {
+    const wt = join(cwd, 'wt')
+    mkdirSync(join(cwd, '.git/worktrees/wt'), { recursive: true })
+    mkdirSync(join(wt, 'sub'), { recursive: true })
+    writeFileSync(join(cwd, '.git/worktrees/wt/commondir'), '../..\n')
+    writeFileSync(join(wt, '.git'), `gitdir: ${join(cwd, '.git/worktrees/wt')}\n`)
+    write('settings.json', { permissions: { additionalDirectories: ['/shared'] } })
+    write('settings.local.json', { permissions: { additionalDirectories: ['/local'] } })
+    expect(settingsAddedDirs(wt)).toEqual(['/local'])
+    expect(settingsAddedDirs(join(wt, 'sub'))).toEqual(['/local'])
+    expect(settingsAddedDirs(cwd)).toEqual(['/shared', '/local'])
+  })
 })

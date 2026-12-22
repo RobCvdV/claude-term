@@ -31,8 +31,8 @@ export const DECIDING_HOOKS: { event: Exclude<DecidingHook, 'mod'>; matcher?: st
   { event: 'PreToolUse', matcher: 'ExitPlanMode' }
 ]
 
-/** File edits, so a read-only session's edits always ask (answered at once, never parked). */
-export const EDIT_TOOLS = 'Edit|Write|MultiEdit|NotebookEdit'
+/** What changes files, so writing where another session writes asks (answered at once, never parked). */
+export const WRITE_TOOLS = 'Edit|Write|MultiEdit|NotebookEdit|Bash'
 
 /** Reporting hooks answer at once, so they stay on a short leash. */
 export const REPORTING_TIMEOUT_S = 5
@@ -57,7 +57,7 @@ export function buildHooks(hookUrl: string): Record<string, unknown> {
     ]
   }
   ;(hooks.PreToolUse as unknown[]).push({
-    matcher: EDIT_TOOLS,
+    matcher: WRITE_TOOLS,
     hooks: [{ type: 'http', url: hookUrl, timeout: REPORTING_TIMEOUT_S }]
   })
   return hooks

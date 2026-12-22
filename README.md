@@ -56,8 +56,10 @@ You need the `claude` CLI on your `PATH`.
 - One writing session per folder: a session that starts where another one writes waits until you
   go to that tab, move it into a new worktree, or start it read-only; an `/add-dir`'d folder another
   session writes in waits until you use it read-only or drop it (`/ct-remove-dir`). The status bar's
-  **⚠ folder in use** asks again. A read-only session runs in Manual mode only and every file edit
-  asks you; shell commands you allowed still run.
+  **⚠ folder in use** asks again. Any other checkout a session writes in, such as an extra folder
+  from the settings, is its own until it ends or has left it clean and untouched for half an hour:
+  edits and shell commands that write there from another session ask you first (a script's own
+  writes go unseen). A read-only session runs in Manual mode only and everything it writes asks you.
 - The dot on a tab shows its state:
 
   | Dot          | Meaning                                                                              |

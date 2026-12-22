@@ -1,4 +1,5 @@
 import { BrowserWindow, dialog } from 'electron'
+import { execFileSync } from 'child_process'
 import { existsSync } from 'fs'
 import { basename, dirname, join } from 'path'
 import type { ClashChoice, ClashKind, Holder } from './folder-clash'
@@ -42,6 +43,17 @@ export async function askClash(
     ? await dialog.showMessageBox(win, opts)
     : await dialog.showMessageBox(opts)
   return choices[response]?.[0] ?? 'later'
+}
+
+/** Nothing uncommitted there; false when git can't say in time. Waited for: a hook's answer needs it. */
+export function isClean(dir: string): boolean {
+  try {
+    const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' }
+    const opts = { cwd: dir, env, timeout: 2_000, encoding: 'utf8' as const }
+    return execFileSync('git', ['status', '--porcelain'], { ...opts, stdio: 'pipe' }) === ''
+  } catch {
+    return false
+  }
 }
 
 const slug = (name: string): string =>
