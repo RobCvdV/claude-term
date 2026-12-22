@@ -20,7 +20,14 @@ vi.mock('./app-settings', () => ({
 import { nameOf } from '../shared/status-folders'
 import type { BoardStart, TabStatus, WorkItem } from '../shared/types'
 import { addWorktree, cloneState, listWorktrees, localRepos } from './work-start'
-import { createSet, extraFolders, removeWithSet, setOf, worktreeOn } from './worktree-set'
+import {
+  createSet,
+  extraFolders,
+  mainClone,
+  removeWithSet,
+  setOf,
+  worktreeOn
+} from './worktree-set'
 import { setupFor } from './worktree-setup'
 
 let dir: string
@@ -114,6 +121,13 @@ describe('createSet', () => {
     const set = await createSet(next, (p) => ['-b', 'fix/x', p, 'origin/main'])
     expect(await worktreeOn(next, 'fix/x')).toBe(set.main)
     expect(await worktreeOn(next, 'feature/busy')).toBeNull()
+  })
+
+  it('finds the checkout of a repo whose git folder is elsewhere, like a submodule', async () => {
+    const sub = join(dir, 'sub')
+    execFileSync('git', ['init', '-q', '--separate-git-dir', join(dir, 'modules-sub'), sub])
+    expect(await mainClone(sub)).toBe(sub)
+    expect(await mainClone((await createSet(next, detached)).main)).toBe(next)
   })
 
   it('goes beside a set, not in it, when asked from inside one', async () => {

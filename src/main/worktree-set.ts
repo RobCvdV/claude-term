@@ -95,7 +95,8 @@ function claimFolder(parent: string, base: string): string {
 /** The main clone of the repo `dir` is in, also from inside one of its worktrees. */
 export async function mainClone(dir: string): Promise<string> {
   const common = await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-  return dirname(common)
+  // a submodule's git folder is not in its checkout
+  return basename(common) === '.git' ? dirname(common) : git(dir, ['rev-parse', '--show-toplevel'])
 }
 
 /** origin's main branch after a fetch, e.g. `origin/main`. */
