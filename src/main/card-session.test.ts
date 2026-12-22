@@ -87,7 +87,7 @@ describe('startFromCard for an assistant', () => {
       heldBy: () => null
     } as unknown as CardSessionDeps
     const res = await startFromCard(deps, null, 'i1', 'auto', 'Look at it')
-    const wt = join(dir, '.worktrees', 'app', 'feature-x')
+    const wt = join(dir, '.worktrees', 'app-2', 'app')
     expect(res).toEqual({ ok: true, folder: wt, worktree: true })
     expect(send).toHaveBeenCalledWith('folder:openTab', wt, expect.anything(), null)
   })

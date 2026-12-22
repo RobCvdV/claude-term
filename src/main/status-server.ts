@@ -24,7 +24,7 @@ import { backgroundWork, runningOf, scheduledWakeup, wakeupWork, type Wakeup } f
 import { attachedActivity } from './attached-activity'
 import { transcriptPathFor } from './session-home'
 import { readJobState } from './agents'
-import { settingsAddedDirs } from './project-dirs'
+import { extraFolders } from './worktree-set'
 import type { ParkedResponse } from './companion/parked-prompts'
 
 const GIT_CACHE_MS = 5_000
@@ -704,12 +704,12 @@ export class StatusServer {
    */
   private moveHome(tabId: TabId, tab: TabState, dir: string): boolean {
     if (dir === tab.cwd) return false
-    const staleSeed = settingsAddedDirs(tab.cwd)
+    const staleSeed = extraFolders(tab.cwd)
     tab.cwd = dir
     tab.status.cwd = dir
     const observed = tab.status.addedDirs.filter((d) => !staleSeed.includes(d))
     const removed = new Set(tab.status.removedDirs)
-    tab.status.addedDirs = [...new Set([...observed, ...settingsAddedDirs(dir)])]
+    tab.status.addedDirs = [...new Set([...observed, ...extraFolders(dir)])]
       .filter((d) => !removed.has(d))
       .filter(existsSync)
     tab.gitFetchedAt = 0 // the branch/PR data belongs to the old folder

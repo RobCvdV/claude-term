@@ -1,9 +1,10 @@
 import type { TabLaunch } from '../shared/types'
-import { appSettings } from './app-settings'
 import { fetchTicket } from './jira-client'
 import { namedBranch, startTicket, ticketBranch } from './jira-start'
-import { checkoutWorktree, mainClone, remoteOf } from './work-start'
+import { checkoutWorktree } from './work-start'
 import { worktreeNote } from './work-start-data'
+import { mainClone, setOf } from './worktree-set'
+import { setupFor } from './worktree-setup'
 
 /** upper case only: `release-1` is a branch */
 const TICKET_RE = /^[A-Z][A-Z0-9]+-\d+$/
@@ -50,8 +51,7 @@ export async function prepareWorktreeTab(
       first = res.prompt
       warnings = res.warnings
     }
-    const repo = (await remoteOf(root))?.repo
-    const setup = (repo && appSettings().worktreeSetup?.[repo]) || undefined
+    const setup = await setupFor(setOf(dir) ?? { dir, main: dir, copies: [] })
     const text = [first, prompt.trim()].filter(Boolean).join('\n\n')
     const launch: TabLaunch = text
       ? { prompt: `${text}\n\n${worktreeNote(setup)}`, setup }

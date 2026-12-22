@@ -3,6 +3,7 @@ import { basename } from 'path'
 import type { TabId, TabLaunch } from '../shared/types'
 import { loginShellEnv, resolveClaudePath, resolveShell } from './shell-env'
 import { buildSettingsOverlay, setupClaudeLauncher } from './settings-overlay'
+import { setOf } from './worktree-set'
 import { ReviveQueue } from './revive-queue'
 
 /** Delay between the bracketed-paste close and the submitting \r, so the TUI
@@ -119,7 +120,7 @@ export class PtyManager {
     const [env, shell] = await Promise.all([loginShellEnv(), resolveShell()])
     const launcherEnv = await setupClaudeLauncher(shell)
     const { port, token } = this.getServerInfo()
-    const overlay = buildSettingsOverlay(port, tabId, token)
+    const overlay = buildSettingsOverlay(port, tabId, token, setOf(cwd))
     const existing = this.tabs.get(tabId)
     const pending = this.pendingSize.get(tabId)
     this.pendingSize.delete(tabId)

@@ -1,5 +1,6 @@
 import type { HookEvent, TabId, TabStatus } from '../shared/types'
 import { writtenPaths } from './shell-writes'
+import { setNote, type WorktreeSet } from './worktree-set'
 
 /** The session already writing in a folder another one wants. */
 export interface Holder {
@@ -57,6 +58,8 @@ export interface GuardDeps {
   isCheckout: (dir: string) => boolean
   /** nothing uncommitted in the checkout */
   isClean: (dir: string) => boolean
+  /** the worktree set a folder is in */
+  setOf: (dir: string) => WorktreeSet | null
   home: string
   /** asks the developer; `tabId` null while the tab isn't open yet */
   ask: (tabId: TabId | null, holder: Holder, kind: ClashKind) => Promise<ClashChoice>
@@ -108,6 +111,8 @@ export class FolderGuard {
   private blocked = new Map<TabId, Blocked>()
   private asking = new Set<TabId>()
   private notes = new Map<TabId, string>()
+  /** the session a tab was last told about its copies */
+  private told = new Map<TabId, string>()
   private seen = new Map<TabId, string[]>()
   /** extra folders a session uses read-only, by session id */
   private readOnlyIn = new Map<string, string[]>()
@@ -131,6 +136,7 @@ export class FolderGuard {
       this.sessions,
       this.blocked,
       this.notes,
+      this.told,
       this.seen,
       this.modes,
       this.claims
@@ -328,6 +334,8 @@ export class FolderGuard {
     if (evt.hook_event_name === 'PreToolUse') return this.writeAsk(tabId, own, evt)
     // a background agent started from this tab fires its hooks here too
     if (own && evt.session_id && evt.session_id !== own) return null
+    // a compaction may have dropped the note
+    if (evt.hook_event_name === 'SessionStart') this.told.delete(tabId)
     if (evt.hook_event_name !== 'UserPromptSubmit') return null
     const mode =
       typeof evt.permission_mode === 'string' ? evt.permission_mode : this.modes.get(tabId)
@@ -356,6 +364,7 @@ export class FolderGuard {
     const shared = own ? (this.readOnlyIn.get(own) ?? []) : []
     const notes = [
       this.notes.get(tabId),
+      this.copiesNote(tabId, evt.session_id ?? ''),
       this.readOnly(tabId) ? READ_ONLY_NOTE : shared.length ? readOnlyThere(shared) : null
     ].filter((n): n is string => !!n)
     this.notes.delete(tabId)
@@ -367,6 +376,15 @@ export class FolderGuard {
           }
         }
       : null
+  }
+
+  /** Which folders are its own copies, with a session's first prompt. */
+  private copiesNote(tabId: TabId, sessionId: string): string | null {
+    const cwd = this.deps.snapshot(tabId)?.cwd
+    const set = cwd ? this.deps.setOf(cwd) : null
+    if (!set || this.told.get(tabId) === sessionId) return null
+    this.told.set(tabId, sessionId)
+    return setNote(set)
   }
 
   /**
@@ -388,16 +406,21 @@ export class FolderGuard {
     const elsewhere = paths.filter((p) => !mine.some((f) => this.overlap(f, p)))
     const shared = own && !background ? (this.readOnlyIn.get(own) ?? []) : []
     const used = paths.find((p) => shared.some((f) => this.overlap(f, p)))
+    const copy = this.deps
+      .setOf(s.cwd)
+      ?.copies.find((c) => elsewhere.some((p) => this.overlap(c.original, p)))
     const holder = this.holderFor(elsewhere, tabId)
     const where =
       !background && this.readOnly(tabId) && (evt.tool_name !== 'Bash' || paths.length)
         ? 'this session is read-only; another session writes there.'
         : used
           ? `${used} is in a folder this session uses read-only; another session writes there.`
-          : holder
-            ? `"${holder.name}" writes in ${this.checkoutOf(holder.folder) ?? holder.folder}.` +
-              ' Work in a git worktree of your own instead.'
-            : null
+          : copy
+            ? `${copy.original} is shared; this session has its own copy in ${copy.path}.`
+            : holder
+              ? `"${holder.name}" writes in ${this.checkoutOf(holder.folder) ?? holder.folder}.` +
+                ' Work in a git worktree of your own instead.'
+              : null
     if (!where) {
       this.claim(tabId, elsewhere)
       return null

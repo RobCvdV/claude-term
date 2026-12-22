@@ -1,22 +1,22 @@
 import { BrowserWindow, dialog, Menu } from 'electron'
-import { basename } from 'path'
 import type { BoardStart, BoardWorktree, TabStatus, WorkItem } from '../shared/types'
 import type { PtyManager } from './pty-manager'
 import type { StatusServer } from './status-server'
 import type { TerminalWindows } from './terminal-windows'
 import type { ActionResult } from './board-actions'
 import { bringForward } from './background-mode'
-import { appSettings } from './app-settings'
 import {
   addWorktree,
   cloneState,
   isWorktree,
-  mainClone,
   prepareStart,
   remoteOf,
   removeWorktree,
   type CloneState
 } from './work-start'
+import { mainClone, setOf } from './worktree-set'
+import { setupFor } from './worktree-setup'
+import { nameOf } from '../shared/status-folders'
 import { worktreeNote } from './work-start-data'
 
 export interface CardSessionDeps {
@@ -43,7 +43,7 @@ function describe(item: WorkItem, start: BoardStart, state: CloneState): string 
         : state.kind === 'busy'
           ? ` — ${state.why}`
           : ''
-  return `${basename(start.root)} — ${what}${how}`
+  return `${nameOf(start.root)} — ${what}${how}`
 }
 
 /** Every clone with its state, then a new worktree per repo; null when dismissed. */
@@ -125,7 +125,7 @@ export async function startFromCard(
     item.starts
       .map((s, i) => {
         const st = states[i]
-        return `${basename(s.root)}: ${st.kind === 'busy' ? st.why : st.kind}`
+        return `${nameOf(s.root)}: ${st.kind === 'busy' ? st.why : st.kind}`
       })
       .join('; ')
   let choice: Choice | null = direct
@@ -162,13 +162,13 @@ export async function startFromCard(
     worktree = true
     ;({ start } = wt)
     state = await cloneState(item, start, snaps)
-    const repo = (await remoteOf(choice.worktreeOf))?.repo
-    setup = (repo && appSettings().worktreeSetup?.[repo]) || undefined
+    const { root } = start
+    setup = await setupFor(setOf(root) ?? { dir: root, main: root, copies: [] })
     note = worktreeNote(setup)
   } else {
     ;({ start, state } = choice)
   }
-  if (state.kind === 'busy') return { ok: false, error: `${basename(start.root)}: ${state.why}` }
+  if (state.kind === 'busy') return { ok: false, error: `${nameOf(start.root)}: ${state.why}` }
   if (state.kind === 'here') {
     deps.windows.activate(state.tabId)
     return { ok: true }
@@ -195,6 +195,9 @@ export async function startFromCard(
   return res.warnings.length ? { ...started, error: `Jira: ${res.warnings.join('; ')}` } : started
 }
 
+const worktreeName = (wt: BoardWorktree): string =>
+  `${setOf(wt.root) ? nameOf(wt.root) : wt.repo} / ${wt.branch || 'no branch'}`
+
 /** The worktrees ▶ session made, to remove: those that can go first, without asking. */
 export function worktreeMenu(
   win: BrowserWindow | null,
@@ -208,7 +211,7 @@ export function worktreeMenu(
       const failed: string[] = []
       for (const wt of list) {
         const res = await removeWorktree(wt.root)
-        if (!res.ok) failed.push(`${wt.branch}: ${res.error}`)
+        if (!res.ok) failed.push(`${worktreeName(wt)}: ${res.error}`)
       }
       changed()
       resolve(failed.length ? { ok: false, error: failed.join('; ') } : { ok: true })
@@ -219,7 +222,7 @@ export function worktreeMenu(
         buttons: ['Cancel', 'Remove'],
         defaultId: 0,
         cancelId: 0,
-        message: `Remove the worktree of ${wt.branch}?`,
+        message: `Remove ${worktreeName(wt)}?`,
         detail: 'Its work still looks open. The branch and its commits stay in the repo.'
       })
       if (response === 1) await remove([wt])
@@ -234,7 +237,7 @@ export function worktreeMenu(
           ? 'uncommitted changes'
           : (wt.stale ?? 'work still open')
       return {
-        label: `Remove ${wt.repo} / ${wt.branch} — ${state}`,
+        label: `Remove ${worktreeName(wt)} — ${state}`,
         enabled: removable(wt),
         click: () => {
           picked = true

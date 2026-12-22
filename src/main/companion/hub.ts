@@ -1,6 +1,6 @@
 import { ticketOf } from '../../shared/session-ticket'
 import { sessionStage } from '../../shared/session-stage'
-import { basename } from 'path'
+import { folderTitle } from '../../shared/status-folders'
 import type {
   AskKind,
   AssistantInfo,
@@ -39,7 +39,7 @@ export function toSession(
   return {
     tabId: status.tabId,
     sessionId: status.sessionId,
-    folder: basename(status.payload?.workspace?.current_dir ?? status.cwd) || status.cwd,
+    folder: folderTitle(status.payload?.workspace?.current_dir ?? status.cwd),
     cwd: status.cwd,
     activity: status.activity,
     busySince: status.busySince,

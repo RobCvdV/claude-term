@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync } from 'fs'
 import { open } from 'fs/promises'
-import { basename, dirname, join } from 'path'
+import { dirname, join } from 'path'
 import { homedir } from 'os'
 import type {
   BoardStart,
@@ -20,6 +20,16 @@ import { encodeProjectDir } from './session-home'
 import { cardPrompt, lastBranchIn, resumePrompt, type LocalRepo } from './work-start-data'
 import { readProjectSettings } from './project-settings'
 import { isReusable, sessionStage } from '../shared/session-stage'
+import { nameOf } from '../shared/status-folders'
+import {
+  createSet,
+  holdsUnpushed,
+  isSetCopy,
+  removeWithSet,
+  setOf,
+  WORKTREES,
+  worktreeOn
+} from './worktree-set'
 
 const remotes = new Map<string, RepoRef | null>()
 
@@ -46,9 +56,6 @@ function siblings(parent: string): string[] {
   }
 }
 
-/** Where a card's worktrees go: `<parent>/.worktrees/<repo>/<branch>`, out of the sibling scan. */
-const WORKTREES = '.worktrees'
-
 export const isWorktree = (root: string): boolean => root.includes(`/${WORKTREES}/`)
 
 function worktreesUnder(parent: string): string[] {
@@ -65,6 +72,10 @@ export async function localRepos(seeds: string[]): Promise<LocalRepo[]> {
   const roots = new Set(seeds.filter((r) => existsSync(r)))
   for (const parent of new Set([...roots].map(dirname))) {
     for (const r of [...siblings(parent), ...worktreesUnder(parent)]) roots.add(r)
+  }
+  // a set's copy only counts for the branch that is worked on in it
+  for (const r of roots) {
+    if (isSetCopy(r) && !(await headState(r, PLAN_GIT_MAX_AGE_MS)).current) roots.delete(r)
   }
   const found = await Promise.all(
     [...roots].map(async (root) => {
@@ -85,7 +96,7 @@ export function tabsIn(snapshots: readonly TabStatus[], root: string): TabStatus
   return snapshots.filter((s) => branchIn(s, root) !== undefined)
 }
 
-const tabName = (s: TabStatus): string => s.sessionName || basename(s.cwd)
+const tabName = (s: TabStatus): string => s.sessionName || nameOf(s.cwd)
 
 export type CloneState =
   /** a tab already works on the card's branch here */
@@ -135,6 +146,9 @@ export async function cloneState(
     if (!isReusable(stage)) return { kind: 'busy', why: `"${tabName(s)}" ${stage}: ${why}` }
   }
   const { current, dirty } = await headState(root, maxAgeMs)
+  if (!wanted(current) && isSetCopy(root)) {
+    return { kind: 'busy', why: `belongs to ${nameOf(root)}` }
+  }
   if (!wanted(current) && dirty) {
     return { kind: 'busy', why: `uncommitted changes on ${current || 'HEAD'}` }
   }
@@ -169,8 +183,8 @@ export async function addWorktree(
 }
 
 /**
- * `branch` of `root` in its worktree, `<parent>/.worktrees/<repo>/<branch>`:
- * added unless it is there already. A branch that doesn't exist yet starts at `base`.
+ * `branch` of `root` in a worktree of its own: added unless it is there
+ * already. A branch that doesn't exist yet starts at `base`.
  */
 export async function checkoutWorktree(
   root: string,
@@ -178,31 +192,14 @@ export async function checkoutWorktree(
   exists: boolean,
   base: string | null
 ): Promise<string> {
-  const path = join(dirname(root), WORKTREES, basename(root), branch.replace(/[^\w.-]+/g, '-'))
-  if (!existsSync(path)) {
-    const add = exists
-      ? ['worktree', 'add', path, branch]
-      : [
-          'worktree',
-          'add',
-          ...(base ? ['--no-track'] : []),
-          '-b',
-          branch,
-          path,
-          ...(base ? [base] : [])
-        ]
-    await gitOrThrow(root, add, 180_000)
-  } else {
-    const current = await gitOrThrow(path, ['branch', '--show-current'])
-    if (current !== branch) throw new Error(`${path} already holds ${current || 'a detached HEAD'}`)
-  }
-  return path
-}
-
-/** The main clone of the repo `dir` is in, also from inside one of its worktrees. */
-export async function mainClone(dir: string): Promise<string> {
-  const common = await gitOrThrow(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
-  return dirname(common)
+  const there = exists ? await worktreeOn(root, branch) : null
+  if (there) return there
+  const set = await createSet(root, (path) =>
+    exists
+      ? [path, branch]
+      : [...(base ? ['--no-track'] : []), '-b', branch, path, ...(base ? [base] : [])]
+  )
+  return set.main
 }
 
 /** Conversations older than this are not worth resuming. */
@@ -325,9 +322,20 @@ export async function planStart(
 /** Plans run on every tab change; git state that old is good enough for a label. */
 const PLAN_GIT_MAX_AGE_MS = 20_000
 
+/** Every one detached at a commit that is in its origin's main already. */
+async function holdsNothing(roots: string[]): Promise<boolean> {
+  const each = roots.map(async (root) => {
+    const refs = await git(root, ['for-each-ref', '--contains', 'HEAD', 'refs/remotes/origin'])
+    return (
+      !(await headState(root, 0)).current && !!refs && /origin\/(main|master|HEAD)$/m.test(refs)
+    )
+  })
+  return (await Promise.all(each)).every(Boolean)
+}
+
 /**
  * Every worktree ▶ session made, with whether it can go: no open PR for its
- * branch, and the branch was deleted upstream or its ticket left my work.
+ * set, and its branch was deleted upstream, its ticket left my work, or it holds no work.
  */
 export async function listWorktrees(
   repos: readonly LocalRepo[],
@@ -337,9 +345,14 @@ export async function listWorktrees(
 ): Promise<BoardWorktree[]> {
   return Promise.all(
     repos
-      .filter((r) => isWorktree(r.root))
+      .filter((r) => isWorktree(r.root) && !isSetCopy(r.root))
       .map(async (r): Promise<BoardWorktree> => {
+        const set = setOf(r.root)
         const { current: branch, dirty } = await headState(r.root, 0)
+        const copies = await Promise.all((set?.copies ?? []).map((c) => headState(c.path, 0)))
+        const open =
+          [branch, ...copies.map((c) => c.current)].some((b) => openBranches.has(b)) ||
+          (await Promise.all((set?.copies ?? []).map((c) => holdsUnpushed(c.path)))).some(Boolean)
         const track = branch
           ? await git(r.root, [
               'for-each-ref',
@@ -348,29 +361,35 @@ export async function listWorktrees(
             ])
           : null
         const key = branchTicket(branch)
-        const stale = openBranches.has(branch)
+        const stale = open
           ? null
-          : track?.includes('[gone]')
-            ? 'branch deleted upstream'
-            : key && !activeTickets.has(key)
-              ? `${key} is no longer in your work`
+          : !branch
+            ? (await holdsNothing([r.root, ...(set?.copies ?? []).map((c) => c.path)]))
+              ? 'holds no work'
               : null
+            : track?.includes('[gone]')
+              ? 'branch deleted upstream'
+              : key && !activeTickets.has(key)
+                ? `${key} is no longer in your work`
+                : null
         return {
           root: r.root,
           repo: r.ref.repo,
           branch,
           stale,
-          dirty,
-          inUse: tabsIn(snapshots, r.root).length > 0
+          dirty: dirty || copies.some((c) => c.dirty),
+          inUse:
+            tabsIn(snapshots, r.root).length > 0 ||
+            (set?.copies ?? []).some((c) => tabsIn(snapshots, c.path).length > 0)
         }
       })
   )
 }
 
-/** Remove a worktree through its main clone; its branch stays. */
+/** Remove a worktree and its set; its branch stays. */
 export async function removeWorktree(root: string): Promise<{ ok: boolean; error?: string }> {
   try {
-    await gitOrThrow(await mainClone(root), ['worktree', 'remove', root], 30_000)
+    await removeWithSet(root)
     heads.delete(root)
     return { ok: true }
   } catch (e) {

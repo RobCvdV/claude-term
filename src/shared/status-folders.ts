@@ -12,14 +12,28 @@ const strip = (p: string): string => p.replace(/\/+$/, '')
 /** noisy repo-name prefixes to drop in the display name (longest first) */
 const PREFIXES = ['mendrix-mobile-', 'mendrix-', 'eyo-cordova-']
 
-/** Display name for a workspace folder: last segment, noisy prefixes dropped. */
+const SET = /\/\.worktrees\/([^/]+-\d+)\/([^/]+)\/*$/
+
+/**
+ * Display name for a workspace folder: last segment, noisy prefixes dropped. In
+ * a worktree set the set's: `next-4`, or `next-4/mmxlib` for a copy in it.
+ */
 export const nameOf = (p: string): string => {
+  const set = SET.exec(p)
+  if (set) {
+    const own = nameOf(set[2])
+    return set[1].replace(/-\d+$/, '') === own ? set[1] : `${set[1]}/${own}`
+  }
   const base = p.split('/').filter(Boolean).pop() ?? p
   for (const pre of PREFIXES) {
     if (base.startsWith(pre) && base.length > pre.length) return base.slice(pre.length)
   }
   return base
 }
+
+/** A folder's plain name, or its set's when it's in a worktree set. */
+export const folderTitle = (p: string): string =>
+  SET.test(p) ? nameOf(p) : (p.split('/').filter(Boolean).pop() ?? p)
 
 /** Distinct chips for these paths, skipping anything already `seen`. */
 function chips(dirs: (string | undefined)[], seen: Set<string>): FolderChip[] {

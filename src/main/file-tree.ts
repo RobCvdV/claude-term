@@ -1,3 +1,4 @@
+import { folderTitle } from '../shared/status-folders'
 import { readdirSync, statSync } from 'fs'
 import { basename, resolve, sep } from 'path'
 import type { TreeNode, TreeRoot } from '../shared/types'
@@ -48,7 +49,7 @@ export function insideAny(roots: string[], path: string): boolean {
  *  directory that isn't already inside an earlier root. Roots other than the
  *  cwd carry their absolute path, since two can share a folder name. */
 export function treeRoots(cwd: string, addedDirs: string[]): TreeRoot[] {
-  const roots: TreeRoot[] = [{ path: resolve(cwd), name: basename(cwd) || cwd }]
+  const roots: TreeRoot[] = [{ path: resolve(cwd), name: folderTitle(cwd) }]
   for (const dir of addedDirs) {
     const path = resolve(dir)
     if (

@@ -46,7 +46,7 @@ describe('prepareWorktreeTab', () => {
     const res = await prepareWorktreeTab(repo, 'feature/new')
     expect(res).toEqual({
       ok: true,
-      dir: join(dir, '.worktrees', 'app', 'feature-new'),
+      dir: join(dir, '.worktrees', 'app-2', 'app'),
       branch: 'feature/new',
       created: true,
       launch: { claude: true, setup: 'npm ci' },
@@ -60,7 +60,7 @@ describe('prepareWorktreeTab', () => {
     const next = await prepareWorktreeTab(res.dir, 'main', 'check the build')
     expect(next).toMatchObject({
       ok: true,
-      dir: join(dir, '.worktrees', 'app', 'main'),
+      dir: join(dir, '.worktrees', 'app-3', 'app'),
       created: false
     })
     if (next.ok)
@@ -80,10 +80,9 @@ describe('prepareWorktreeTab', () => {
   it('says why when the branch cannot be had', async () => {
     expect(await prepareWorktreeTab(repo, 'feature/busy')).toMatchObject({ ok: false })
     expect(await prepareWorktreeTab(repo, 'bad..name')).toMatchObject({ ok: false })
-    // same folder name as feature/new's worktree, another branch
-    expect(await prepareWorktreeTab(repo, 'feature-new')).toMatchObject({
-      ok: false,
-      error: expect.stringContaining('already holds feature/new')
+    expect(await prepareWorktreeTab(repo, 'feature/new')).toMatchObject({
+      ok: true,
+      dir: join(dir, '.worktrees', 'app-2', 'app')
     })
     expect(await prepareWorktreeTab(tmpdir(), 'x')).toMatchObject({ ok: false })
   })

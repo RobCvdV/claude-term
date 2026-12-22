@@ -38,6 +38,7 @@ function setup(choice: ClashChoice = 'later', settings: Record<string, string[]>
     fromSettings: (cwd) => settings[cwd] ?? [],
     isCheckout: (dir) => dir === NESTED_WORKTREE,
     isClean: vi.fn(() => true),
+    setOf: () => null,
     home: HOME,
     ask: vi.fn(async () => choice),
     goto: vi.fn(),
@@ -496,6 +497,52 @@ describe('writing in a folder both get from their settings', () => {
       hookSpecificOutput: { permissionDecision: 'ask' }
     })
     expect(w.bash('b', 'git status')).toBeNull()
+  })
+})
+
+describe('a session in a worktree set', () => {
+  const SET = `${HOME}/Dev/.worktrees/app-2`
+  const LIB = `${HOME}/Dev/lib`
+
+  it('works in its own copies, and asks before it touches an original', () => {
+    const w = setup()
+    w.deps.isCheckout = (dir) => [LIB, `${SET}/app`, `${SET}/lib`].includes(dir)
+    w.deps.setOf = (dir) =>
+      dir.startsWith(SET)
+        ? { dir: SET, main: `${SET}/app`, copies: [{ path: `${SET}/lib`, original: LIB }] }
+        : null
+    w.startIn(tab('a', { cwd: `${SET}/app`, addedDirs: [`${SET}/lib`] }))
+    w.startIn(tab('b', { cwd: `${HOME}/Dev/app` }))
+    const write = (tabId: string, command: string): unknown =>
+      w.guard.hookReply(tabId, {
+        hook_event_name: 'PreToolUse',
+        session_id: `s-${tabId}`,
+        cwd: w.tabs.get(tabId)!.cwd,
+        tool_name: 'Bash',
+        tool_input: { command }
+      })
+    expect(write('a', 'touch ../lib/x && git -C ../lib commit -am x')).toBeNull()
+    expect(write('a', `cat ${LIB}/x`)).toBeNull()
+    expect(write('a', `touch ${LIB}/x`)).toMatchObject({
+      hookSpecificOutput: {
+        permissionDecision: 'ask',
+        permissionDecisionReason: `claude-term: ${LIB} is shared; this session has its own copy in ${SET}/lib.`
+      }
+    })
+    expect(write('b', `touch ${SET}/lib/x`)).toMatchObject({
+      hookSpecificOutput: { permissionDecision: 'ask' }
+    })
+    const event = (tabId: string, hook_event_name: string): unknown =>
+      w.guard.hookReply(tabId, { hook_event_name, session_id: `s-${tabId}` })
+    const told = {
+      hookSpecificOutput: { additionalContext: expect.stringContaining(`${SET}/lib (not ${LIB})`) }
+    }
+    expect(event('a', 'UserPromptSubmit')).toMatchObject(told)
+    expect(event('a', 'UserPromptSubmit')).toBeNull()
+    // compacted: told again
+    expect(event('a', 'SessionStart')).toBeNull()
+    expect(event('a', 'UserPromptSubmit')).toMatchObject(told)
+    expect(event('b', 'UserPromptSubmit')).toBeNull()
   })
 })
 
