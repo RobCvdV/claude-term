@@ -3,6 +3,7 @@ import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'fs'
 import { basename, dirname, join } from 'path'
 import { buildHooks } from './hook-config'
 import { resolveClaudePath } from './shell-env'
+import type { WorktreeSet } from './worktree-set'
 
 let forwarderPath: string | null = null
 let bridgeModPath: string | null = null
@@ -133,12 +134,26 @@ export async function setupClaudeLauncher(shell: string): Promise<Record<string,
  * this session only (forwarder POSTs the JSON to us and prints nothing),
  * and http hooks merge with — not replace — the user's own hooks.
  */
-export function buildSettingsOverlay(port: number, tabId: string, token: string): string {
+export function buildSettingsOverlay(
+  port: number,
+  tabId: string,
+  token: string,
+  set: WorktreeSet | null = null
+): string {
   const hookUrl = `http://127.0.0.1:${port}/hook?tab=${tabId}&token=${token}`
   return JSON.stringify({
     // quoted: userData is under "Application Support" (path contains a space)
     // and the statusLine command string is executed through a shell
     statusLine: { type: 'command', command: `'${installForwarder()}'` },
-    hooks: buildHooks(hookUrl)
+    hooks: buildHooks(hookUrl),
+    // Claude Code adds the shared originals by itself: its own copies come beside them
+    ...(set?.copies.length
+      ? {
+          permissions: {
+            additionalDirectories: set.copies.map((c) => c.path),
+            ask: set.copies.map((c) => `Edit(/${c.original}/**)`)
+          }
+        }
+      : {})
   })
 }

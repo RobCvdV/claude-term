@@ -1,21 +1,13 @@
-import { existsSync } from 'fs'
-import { basename, dirname, join } from 'path'
 import type { TabStatus } from '../shared/types'
 import { isTrunkBranch } from '../shared/repo-links'
 import { isReusable, sessionStage } from '../shared/session-stage'
-import { appSettings } from './app-settings'
+import { nameOf } from '../shared/status-folders'
 import { git } from './jira-start'
-import { mainClone, remoteOf } from './work-start'
 import { worktreeNote } from './work-start-data'
+import { createSet, mainClone, mainRef } from './worktree-set'
+import { setupFor } from './worktree-setup'
 
-const slug = (name: string): string =>
-  name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 40) || 'session'
-
-const tabName = (s: TabStatus): string => s.sessionName || basename(s.cwd)
+const tabName = (s: TabStatus): string => s.sessionName || nameOf(s.cwd)
 
 /**
  * Why new work can't start in `folder` as it is, or null when it can: no
@@ -51,43 +43,20 @@ export async function headOf(folder: string): Promise<{ branch: string; dirty: b
   return { branch: branch || 'HEAD', dirty: !!status }
 }
 
-/** origin's main branch after a fetch, e.g. `origin/main`. */
-async function mainRef(root: string): Promise<string> {
-  await git(root, ['fetch', '--prune', 'origin'], 30_000).catch(() => {
-    // offline → the refs we have
-  })
-  const head = await git(root, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']).catch(
-    () => ''
-  )
-  if (head) return head
-  for (const ref of ['origin/main', 'origin/master']) {
-    if (await git(root, ['rev-parse', '--verify', '--quiet', ref]).catch(() => '')) return ref
-  }
-  throw new Error('no main branch on origin')
-}
-
-/** A big repo with LFS files checks out slowly. */
-const WORKTREE_ADD_MS = 180_000
-
 /** A new worktree of `folder`'s repo, detached at origin's main branch, for new work. */
 export async function freshWorktree(
   folder: string,
-  name: string,
   why: string
 ): Promise<{ ok: true; dir: string; note: string; setup?: string } | { ok: false; error: string }> {
   try {
     const root = await mainClone(folder)
     const base = await mainRef(root)
-    const parent = join(dirname(root), '.worktrees', basename(root), slug(name))
-    let dir = parent
-    for (let i = 2; existsSync(dir); i++) dir = `${parent}-${i}`
-    await git(root, ['worktree', 'add', '--detach', dir, base], WORKTREE_ADD_MS)
-    const repo = (await remoteOf(root))?.repo
-    const setup = (repo && appSettings().worktreeSetup?.[repo]) || undefined
+    const set = await createSet(root, (path) => ['--detach', path, base])
+    const setup = await setupFor(set)
     const note =
       `claude-term: this session starts in a fresh worktree at ${base}, because ${why}.` +
       ` Make a branch before you commit. ${worktreeNote(setup)}`
-    return { ok: true, dir, note, setup }
+    return { ok: true, dir: set.main, note, setup }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }

@@ -119,10 +119,11 @@ import {
   runModCommand,
   type ModCommandDeps
 } from './mod-commands'
-import { addedFolders, matchExtraDir, type FolderChip } from '../shared/status-folders'
+import { addedFolders, folderTitle, matchExtraDir, type FolderChip } from '../shared/status-folders'
 import { sessionHomeDir } from './session-home'
 import { disposeAll, disposeTab, type TabResources } from './tab-lifecycle'
 import { settingsAddedDirs } from './project-dirs'
+import { extraFolders, setOf } from './worktree-set'
 import { readLoggedWorklogs, saveWorklogPlan } from './worklog-store'
 import { recordCoverage } from './worklog-coverage'
 import { bookWorklogs, fetchBooked, jiraConnect, jiraDisconnect, jiraStatus } from './jira-client'
@@ -249,6 +250,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     fromSettings: settingsDirs,
     isCheckout: (dir) => existsSync(join(dir, '.git')),
     isClean,
+    setOf,
     home: homedir(),
     ask: (tabId, holder, kind) =>
       askClash(
@@ -263,8 +265,7 @@ export function createServices(windows: TerminalWindows): AppServices {
       void ptys.restart(tabId)
     },
     moveToWorktree: async (tabId, folder, sessionId) => {
-      const name = naming.display(tabId) ?? `session-${sessionId.slice(0, 8)}`
-      const wt = await addSessionWorktree(folder, name)
+      const wt = await addSessionWorktree(folder)
       if ('error' in wt) {
         const win = windows.windowOfTab(tabId)
         const box = { type: 'error' as const, message: 'No worktree made', detail: wt.error }
@@ -729,8 +730,7 @@ export function registerIpc(
           false
         )
         if (choice === 'worktree') {
-          const name = (resume && services.sessionIndex.get(resume)?.name) || ''
-          const wt = await addSessionWorktree(dir, name || `session-${tabId.slice(0, 8)}`)
+          const wt = await addSessionWorktree(dir)
           if ('error' in wt) {
             void dialog.showMessageBox({
               type: 'error',
@@ -759,7 +759,7 @@ export function registerIpc(
       // added dirs: the persisted tab record plus the project's own settings
       // (additionalDirectories) — the latter never show up in /add-dir prompts
       // or statusline added_dirs, so this is their only way into the UI
-      const seeded = [...new Set([...(addedDirs ?? []), ...settingsAddedDirs(dir)])]
+      const seeded = [...new Set([...(addedDirs ?? []), ...extraFolders(dir)])]
       status.registerTab(tabId, dir, seeded.filter(existsSync), homeUnclaimed, removedDirs ?? [])
       if (target) {
         const revive = target
@@ -792,7 +792,7 @@ export function registerIpc(
       } else {
         await ptys.create(tabId, dir, undefined, undefined, launch)
       }
-      return { tabId, cwd: dir, title: basename(dir) || dir }
+      return { tabId, cwd: dir, title: folderTitle(dir) }
     }
   )
 

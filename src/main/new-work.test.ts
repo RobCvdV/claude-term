@@ -108,14 +108,14 @@ describe('worktrees and main for new work', () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
   it('makes a worktree at origin main, beside the clone', async () => {
-    const res = await freshWorktree(app, 'Add the login page', 'it is on fix/x')
+    const res = await freshWorktree(app, 'it is on fix/x')
     expect(res.ok).toBe(true)
     if (!res.ok) return
-    expect(res.dir).toBe(join(dir, '.worktrees', 'app', 'add-the-login-page'))
+    expect(res.dir).toBe(join(dir, '.worktrees', 'app-2', 'app'))
     expect(git(res.dir, 'rev-parse', 'HEAD')).toBe(git(origin, 'rev-parse', 'HEAD'))
     expect(res.note).toContain('because it is on fix/x')
-    const again = await freshWorktree(app, 'Add the login page', 'x')
-    expect(again.ok && again.dir).toBe(`${res.dir}-2`)
+    const again = await freshWorktree(app, 'x')
+    expect(again.ok && again.dir).toBe(join(dir, '.worktrees', 'app-3', 'app'))
     expect(existsSync(res.dir)).toBe(true)
   })
 
@@ -166,19 +166,19 @@ describe('a worktree of a repo whose checkout runs a filter, like Git LFS', () =
 
   it('says what is missing when the filter is not on PATH, and leaves no worktree', async () => {
     process.env.PATH = path
-    const res = await freshWorktree(app, 'No filter', 'it has uncommitted changes')
+    const res = await freshWorktree(app, 'it has uncommitted changes')
     expect(res).toEqual({
       ok: false,
       error:
         'the repository uses Git LFS, but git-lfs was not found (install it with "brew install git-lfs")'
     })
-    expect(existsSync(join(dir, '.worktrees', 'app', 'no-filter'))).toBe(false)
+    expect(existsSync(join(dir, '.worktrees', 'app-2'))).toBe(false)
     expect(git(app, 'worktree', 'list').split('\n')).toHaveLength(1)
   })
 
   it('checks out once the login PATH that holds the filter is on PATH', async () => {
     process.env.PATH = withLoginPath(bin, path)
-    const res = await freshWorktree(app, 'With filter', 'it has uncommitted changes')
+    const res = await freshWorktree(app, 'it has uncommitted changes')
     expect(res.ok).toBe(true)
     if (res.ok) expect(git(res.dir, 'show', 'HEAD:a.bin')).toBe('data')
   })

@@ -1,3 +1,4 @@
+import { isSetCopy } from './worktree-set'
 import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
 import { join } from 'path'
 import { readFileSync, writeFileSync } from 'fs'
@@ -336,11 +337,13 @@ app.whenReady().then(async () => {
         services.sessionClock.idleSince(tabId)
       ),
     projects: async () =>
-      (await board.localClones()).map((r) => ({
-        folder: r.root,
-        repo: `${r.ref.owner}/${r.ref.repo}`,
-        worktree: isWorktree(r.root)
-      })),
+      (await board.localClones())
+        .filter((r) => !isSetCopy(r.root))
+        .map((r) => ({
+          folder: r.root,
+          repo: `${r.ref.owner}/${r.ref.repo}`,
+          worktree: isWorktree(r.root)
+        })),
     open: async ({ folder, itemId, sessionId, reuseTabId, prompt }) => {
       const win = windows.focusedOrPrimary()
       if (sessionId) return openSession(sessionId, prompt)
@@ -376,7 +379,7 @@ app.whenReady().then(async () => {
       let dir = folder
       let launch: TabLaunch = { prompt }
       if (busy) {
-        const wt = await freshWorktree(folder, prompt ?? 'new work', busy)
+        const wt = await freshWorktree(folder, busy)
         if (!wt.ok) return { ok: false, error: `${busy}; no worktree: ${wt.error}` }
         dir = wt.dir
         launch = { prompt: [prompt, wt.note].filter(Boolean).join('\n\n'), setup: wt.setup }

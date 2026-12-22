@@ -118,7 +118,7 @@ describe('addWorktree', () => {
     const res = await addWorktree(item, repo)
     expect(res).toEqual({
       ok: true,
-      start: { root: join(dir, '.worktrees', 'app', 'feature-x'), branch: 'feature/x', sure: true }
+      start: { root: join(dir, '.worktrees', 'app-2', 'app'), branch: 'feature/x', sure: true }
     })
     if (!res.ok) return
     expect(isWorktree(res.start.root)).toBe(true)

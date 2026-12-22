@@ -111,7 +111,7 @@ Settings (or ⌘K → **Use the prompt box**) for an editor under the terminal:
   slash commands (from the app's term-bridge mod), with the same argument completion. So is
   `/ct-pickup MTX-…`: it completes your open tickets and the folder's to-do list with their titles,
   then does what **Start Branch** in the Jira dropdown does. `/ct-worktree <branch|ticket> [first prompt]`
-  opens a new tab with a session in a fresh worktree of this repo (under `.worktrees/` next to it,
+  opens a new tab with a session in a fresh worktree of this repo (see **Worktree sets** below,
   with `worktreeSetup` run first), so the tab shows that folder and branch from the start: an
   existing branch is checked out, a new one starts from the default branch, and a ticket gets its
   branch and moves to Active. `/ct-claudia-status`,
@@ -216,11 +216,16 @@ come from it, and Mission control's ticket pills too; without it, from Jira.
   is busy while any session in it is not done or free (see Mission control). When Claudia starts
   one and every clone is busy, it gets a new worktree instead.
   Right-click shows every clone's state, plus **New worktree**, which checks the branch out under
-  `.worktrees/` next to the repo and first runs `worktreeSetup[<repo>]` (e.g. `npm ci`) in the tab
-  when set. **Worktrees** in the header removes them again; those whose branch is gone upstream, or
+  `.worktrees/` next to the repo (see **Worktree sets**) and first runs `worktreeSetup[<repo>]`
+  (e.g. `npm ci`) in the tab when set. **Worktrees** in the header removes them again; those whose branch is gone upstream, or
   whose ticket left your work, are marked done.
 - Builds, reviews and ticket moves on work without a tab notify like a tab's own, also while the
   board is closed (Settings → Watch my open work in the background).
+- **Worktree sets**: a new worktree gets a numbered folder of its own, such as `.worktrees/next-4/`,
+  holding the repo and a copy of every extra folder from its settings (`additionalDirectories`)
+  that is a git checkout, each at its origin's main. The session works in those copies, and is asked
+  before it writes in a shared original. Removing one removes the whole set, unless a folder in it
+  has uncommitted changes or commits on no branch.
 - Contexts live in `workContexts`, worktree setup commands in `worktreeSetup`, both in the app's
   `app-settings.json`.
 

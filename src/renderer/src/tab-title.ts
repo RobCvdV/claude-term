@@ -1,4 +1,5 @@
 import type { TabStatus } from '../../shared/types'
+import { folderTitle } from '../../shared/status-folders'
 import { sessionSubtitle } from '../../shared/session-ticket'
 
 /** The small line under a tab's title: its ticket, else its branch. */
@@ -30,8 +31,7 @@ export function sessionTitle(status: TabStatus | null | undefined): string | nul
  *  session's home folder while claude runs, otherwise the folder its shell is in. */
 export function autoTabTitle(status: TabStatus | null | undefined, shellCwd?: string): string {
   const dir = status?.claudeActive ? status.cwd : (shellCwd ?? status?.cwd ?? '')
-  const trimmed = dir.replace(/\/+$/, '')
-  return trimmed.slice(trimmed.lastIndexOf('/') + 1) || dir
+  return folderTitle(dir)
 }
 
 /** The folder in an OSC 7 report (`file://host/path`), or null if it isn't one. */
