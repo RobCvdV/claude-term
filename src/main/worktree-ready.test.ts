@@ -10,7 +10,7 @@ vi.mock('./app-settings', () => ({ appSettings: () => ({}) }))
 import type { BoardStart, TabStatus, WorkItem } from '../shared/types'
 import { cloneState, removeWorktree } from './work-start'
 import { mainsOf } from './card-session'
-import { freshWorktree, headOf, reuseTab, toMainBranch } from './new-work'
+import { freshWorktree, headOf, idleFolders, reuseTab, toMainBranch } from './new-work'
 import { arrived, claim, expectTabs, isReserved, release } from './worktree-claim'
 import { readySet } from './worktree-ready'
 import type { WorktreeSet } from './worktree-set'
@@ -188,6 +188,20 @@ describe('new work in a named set', () => {
     // a worktree of the clone is still offered
     git(set.main, 'remote', 'set-url', 'origin', 'https://github.com/me/app.git')
     expect([...(await mainsOf([start]))]).toEqual([['app', app]])
+  })
+})
+
+describe('idleFolders', () => {
+  it('lists clean clones on main and finished sets, not what is taken', async () => {
+    const set = await used()
+    const open = await used()
+    writeFileSync(join(open.copies[0].path, 'new.ts'), 'x')
+    git(lib, 'switch', '-q', '-c', 'fix/lib')
+    const ref = { host: 'github' as const, owner: 'me', repo: 'app' }
+    const repos = [app, lib, set.main, open.main].map((root) => ({ root, ref }))
+    expect([...(await idleFolders(repos, [], () => null))].sort()).toEqual([set.main, app].sort())
+    const held = (f: string): string | null => (f === app ? 'held' : null)
+    expect([...(await idleFolders(repos, [], held))]).toEqual([set.main])
   })
 })
 

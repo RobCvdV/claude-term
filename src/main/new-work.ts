@@ -3,7 +3,9 @@ import { isTrunkBranch } from '../shared/repo-links'
 import { isReusable, sessionStage } from '../shared/session-stage'
 import { nameOf } from '../shared/status-folders'
 import { git } from './jira-start'
-import { worktreeNote } from './work-start-data'
+import { listWorktrees } from './work-start'
+import { worktreeNote, type LocalRepo } from './work-start-data'
+import { isReserved } from './worktree-claim'
 import { mainClone, mainRef, setOf } from './worktree-set'
 import { readySet, resetCopies, type InUse } from './worktree-ready'
 import { setupFor } from './worktree-setup'
@@ -44,6 +46,26 @@ export async function headOf(folder: string): Promise<{ branch: string; dirty: b
     git(folder, ['--no-optional-locks', 'status', '--porcelain']).catch(() => 'unreadable')
   ])
   return { branch: branch || 'HEAD', dirty: !!status }
+}
+
+/** The folders of `repos` new work can start in now. */
+export async function idleFolders(
+  repos: readonly LocalRepo[],
+  snapshots: readonly TabStatus[],
+  heldBy: (folder: string) => string | null
+): Promise<Set<string>> {
+  const sets = repos.filter((r) => setOf(r.root))
+  const clones = repos.filter((r) => !setOf(r.root) && !isReserved(r.root))
+  const [worktrees, busy] = await Promise.all([
+    listWorktrees(sets, snapshots, (dir) => !!heldBy(dir)),
+    Promise.all(
+      clones.map(async ({ root }) => folderBusy(root, snapshots, await headOf(root), heldBy(root)))
+    )
+  ])
+  return new Set([
+    ...worktrees.filter((w) => w.done && !w.inUse).map((w) => w.root),
+    ...clones.filter((_, i) => !busy[i]).map((r) => r.root)
+  ])
 }
 
 /** A worktree of `folder`'s repo for new work, detached at origin's main branch: a finished one, or new. */

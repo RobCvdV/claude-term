@@ -32,6 +32,7 @@ import { worktreeMenu } from './worktree-remove'
 import {
   folderBusy,
   freshWorktree,
+  idleFolders,
   headOf,
   reuseTab,
   toMainBranch,
@@ -342,14 +343,18 @@ app.whenReady().then(async () => {
       boardItems(await viewed(), services.status.allSnapshots(), (tabId) =>
         services.sessionClock.idleSince(tabId)
       ),
-    projects: async () =>
-      (await board.localClones())
-        .filter((r) => !isSetCopy(r.root))
-        .map((r) => ({
-          folder: r.root,
-          repo: `${r.ref.owner}/${r.ref.repo}`,
-          worktree: isWorktree(r.root)
-        })),
+    projects: async () => {
+      const clones = (await board.localClones()).filter(
+        (r) => existsSync(r.root) && !isSetCopy(r.root)
+      )
+      const idle = await idleFolders(clones, services.status.allSnapshots(), heldBy)
+      return clones.map((r) => ({
+        folder: r.root,
+        repo: `${r.ref.owner}/${r.ref.repo}`,
+        worktree: isWorktree(r.root),
+        idle: idle.has(r.root)
+      }))
+    },
     open: async ({ folder, itemId, sessionId, reuseTabId, prompt }) => {
       const win = windows.focusedOrPrimary()
       if (sessionId) return openSession(sessionId, prompt)
