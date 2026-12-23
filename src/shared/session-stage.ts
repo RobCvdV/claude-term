@@ -9,7 +9,7 @@ export interface StageInfo {
   why: string
 }
 
-type RepoStage = Exclude<SessionStage, 'free' | 'working'>
+export type RepoStage = Exclude<SessionStage, 'free' | 'working'>
 
 /** worst first: what decides a tab with several repos */
 const RANK: Record<RepoStage, number> = { unfinished: 0, 'in-review': 1, unknown: 2, done: 3 }
@@ -62,6 +62,19 @@ export function repoStage(git: GitInfo): { stage: RepoStage; why: string } {
   return { stage: 'unfinished', why: `on ${git.branch}, nothing committed yet` }
 }
 
+/** What decides for several repos: the worst stage, with the reason of each repo at it. */
+export function worstOf(repos: { root: string; stage: RepoStage; why: string }[]): {
+  stage: RepoStage
+  why: string
+} {
+  const worst = Math.min(...repos.map((r) => RANK[r.stage]))
+  const at = repos.filter((r) => RANK[r.stage] === worst)
+  return {
+    stage: at[0].stage,
+    why: at.map((r) => (repos.length > 1 ? `${nameOf(r.root)}: ${r.why}` : r.why)).join('; ')
+  }
+}
+
 /** Where a tab's work stands, for deciding whether it may take new work. */
 export function sessionStage(s: TabStatus): StageInfo {
   if (s.activity === 'needs-attention' && s.claudeActive) {
@@ -79,12 +92,7 @@ export function sessionStage(s: TabStatus): StageInfo {
     { root: s.cwd, ...repoStage(s.git) },
     ...s.extraRepos.map((r) => ({ root: r.root, ...repoStage(r.git) }))
   ]
-  const worst = Math.min(...repos.map((r) => RANK[r.stage]))
-  const stage = repos.find((r) => RANK[r.stage] === worst)!.stage
-  const why = repos
-    .filter((r) => r.stage === stage)
-    .map((r) => (repos.length > 1 ? `${nameOf(r.root)}: ${r.why}` : r.why))
-    .join('; ')
+  const { stage, why } = worstOf(repos)
   if (stage === 'done')
     return s.claudeActive ? { stage, why } : { stage: 'free', why: 'no session' }
   return { stage, why }

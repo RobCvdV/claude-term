@@ -51,6 +51,23 @@ export function branchPullRequest(
   return { pr: entry?.pr ?? null, merged: entry?.merged ?? null, known: !!entry?.known }
 }
 
+/** A board full of worktrees asks for all their branches at once. */
+const MAX_LOOKUPS = 4
+let running = 0
+const queued: (() => void)[] = []
+
+async function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  if (running >= MAX_LOOKUPS) await new Promise<void>((next) => queued.push(next))
+  else running++
+  try {
+    return await run()
+  } finally {
+    const next = queued.shift()
+    if (next) next()
+    else running--
+  }
+}
+
 async function refresh(key: string, cwd: string, repo: RepoRef, branch: string): Promise<void> {
   const prev = cache.get(key)
   cache.set(key, {
@@ -65,8 +82,10 @@ async function refresh(key: string, cwd: string, repo: RepoRef, branch: string):
   let ok = true
   try {
     if (repo.host === 'github') {
-      pr = await githubPr(cwd, branch)
-      if (!pr) merged = await githubMerged(cwd, branch)
+      await inTurn(async () => {
+        pr = await githubPr(cwd, branch)
+        if (!pr) merged = await githubMerged(cwd, branch)
+      })
     } else {
       ;({ pr, merged } = await bitbucketBranch(repo, branch))
     }

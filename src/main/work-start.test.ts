@@ -1,3 +1,4 @@
+import type { WorktreeWork } from './worktree-work'
 import { execFileSync } from 'child_process'
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
@@ -155,28 +156,39 @@ describe('planStart', () => {
 })
 
 describe('listWorktrees / removeWorktree', () => {
-  it('a ticket worktree whose ticket left my work can go, and is removed', async () => {
+  it('a finished worktree can go, one a session is in or writes in is in use', async () => {
     git('branch', 'bugfix/MTX-1-x')
     const ticket = { kind: 'pr', ticket: null, prs: [{ ...pr, branch: 'bugfix/MTX-1-x' }] }
     const wt = await addWorktree(ticket as unknown as WorkItem, repo)
     if (!wt.ok) throw new Error(wt.error)
+    const { root } = wt.start
     const ref = { host: 'github' as const, owner: 'me', repo: 'app' }
     const repos = [
       { root: repo, ref },
-      { root: wt.start.root, ref }
+      { root, ref }
     ]
-    const [listed] = await listWorktrees(repos, [], new Set(), new Set())
+    const work = (stage: 'done' | 'unfinished') => async (): Promise<WorktreeWork> => ({
+      stage,
+      why: 'because'
+    })
+    const free = (): boolean => false
+    const [listed] = await listWorktrees(repos, [], free, work('done'))
     expect(listed).toMatchObject({
       repo: 'app',
       branch: 'bugfix/MTX-1-x',
-      stale: 'MTX-1 is no longer in your work',
-      dirty: false,
-      inUse: false
+      done: true,
+      why: 'because',
+      inUse: false,
+      spare: true
     })
-    const open = await listWorktrees(repos, [], new Set(['bugfix/MTX-1-x']), new Set())
-    expect(open[0].stale).toBe(null)
-    expect(await removeWorktree(wt.start.root)).toEqual({ ok: true })
-    expect(existsSync(wt.start.root)).toBe(false)
+    expect(Date.now() - listed.lastUsed!).toBeLessThan(60_000)
+    const [open] = await listWorktrees(repos, [], free, work('unfinished'))
+    expect(open).toMatchObject({ done: false, spare: false })
+    const inIt = tab({ cwd: join(root, 'src'), addedDirs: [], extraRepos: [] })
+    expect((await listWorktrees(repos, [inIt], free, work('done')))[0].inUse).toBe(true)
+    expect((await listWorktrees(repos, [], () => true, work('done')))[0].inUse).toBe(true)
+    expect(await removeWorktree(root)).toEqual({ ok: true })
+    expect(existsSync(root)).toBe(false)
     expect(git('branch', '--list', 'bugfix/MTX-1-x')).toContain('bugfix/MTX-1-x')
   })
 })

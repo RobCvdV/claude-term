@@ -1,7 +1,7 @@
 import { isSetCopy } from './worktree-set'
 import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
 import { join } from 'path'
-import { readFileSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { createServices, registerIpc, type IpcHandles } from './ipc'
@@ -26,7 +26,8 @@ import { commanderTicketStatus } from './commander-board-data'
 import { boardDigest, boardItems } from './companion/board-digest'
 import { isWorktree } from './work-start'
 import { BoardWatch } from './board-watch'
-import { startFromCard, worktreeMenu } from './card-session'
+import { startFromCard } from './card-session'
+import { worktreeMenu } from './worktree-remove'
 import {
   folderBusy,
   freshWorktree,
@@ -152,6 +153,7 @@ const board = new WorkBoard({
   contexts: () => appSettings().workContexts,
   reviews: () => reviews.list(),
   snapshots: () => services.status.allSnapshots(),
+  heldBy: (dir) => !!services.guard.holderFor([dir]),
   history: () => services.branches.recent(200),
   isOpen: () => services.board.isOpen(),
   watching: () => appSettings().boardWatch,
@@ -314,6 +316,7 @@ app.whenReady().then(async () => {
     }
     const folder = services.sessionIndex.get(sessionId)?.folders[0]
     if (!folder) return { ok: false, error: 'no such session' }
+    if (!existsSync(folder)) return { ok: false, error: `its folder ${folder} is gone` }
     const busy = heldBy(folder)
     if (busy) return { ok: false, error: busy }
     const win = windows.focusedOrPrimary()
@@ -391,9 +394,11 @@ app.whenReady().then(async () => {
   }
   ipcMain.on('board:replan', () => board.replan())
   ipcMain.handle('board:worktrees', (e) =>
-    worktreeMenu(BrowserWindow.fromWebContents(e.sender), board.get().worktrees, () =>
-      board.replan()
-    )
+    worktreeMenu(BrowserWindow.fromWebContents(e.sender), {
+      worktreesNow: () => board.worktreesNow(),
+      worktreeNow: (root) => board.worktreeNow(root),
+      replan: () => board.replan()
+    })
   )
   ipcMain.handle('board:start', (e, itemId: string, pick: boolean) =>
     startFromCard(cardDeps, BrowserWindow.fromWebContents(e.sender), itemId, pick)

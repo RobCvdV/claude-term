@@ -187,21 +187,15 @@ export async function worktreeOn(root: string, branch: string): Promise<string |
   return null
 }
 
-/** A copy with commits that are on no remote, unless its branch was merged and deleted there. */
-export async function holdsUnpushed(path: string): Promise<boolean> {
-  if ((await git(path, ['rev-list', '--count', 'HEAD', '--not', '--remotes'])) === '0') return false
-  const branch = await git(path, ['branch', '--show-current'])
-  if (!branch) return true
-  const ref = ['for-each-ref', '--format=%(upstream:track)', `refs/heads/${branch}`]
-  return !(await git(path, ref)).includes('[gone]')
-}
-
 /** What would be lost if `path` went, or null: its branches stay in the repo. */
 async function unsaved(path: string): Promise<string | null> {
   if (await git(path, ['status', '--porcelain'])) return 'uncommitted changes'
   const kept = await git(path, ['for-each-ref', '--contains', 'HEAD', '--count=1'])
   return kept ? null : 'commits on no branch'
 }
+
+/** cut off halfway it would leave half a folder */
+const REMOVE_MS = 10 * 60_000
 
 /** Remove a worktree through its main clone, with its whole set if it has one; branches stay. */
 export async function removeWithSet(root: string): Promise<void> {
@@ -212,7 +206,7 @@ export async function removeWithSet(root: string): Promise<void> {
     if (why) throw new Error(`${basename(path)} has ${why}`)
   }
   for (const path of members) {
-    await git(await mainClone(path), ['worktree', 'remove', path], 60_000)
+    await git(await mainClone(path), ['worktree', 'remove', path], REMOVE_MS)
   }
   if (!set) return
   for (const own of [RECORD, '.DS_Store']) rmSync(join(set.dir, own), { force: true })

@@ -243,7 +243,7 @@ export function BoardWindow(): React.JSX.Element {
           {board.worktrees.length > 0 && (
             <button
               className="range-btn"
-              title="Worktrees made by ▶ session — remove the ones you are done with"
+              title="Worktrees with their state, age and size — remove the ones you are done with"
               onClick={() =>
                 void window.claudeTerm
                   .boardWorktrees()
@@ -252,10 +252,10 @@ export function BoardWindow(): React.JSX.Element {
               }
             >
               Worktrees {board.worktrees.length}
-              {board.worktrees.some((w) => w.stale) && (
+              {board.worktrees.some((w) => w.done) && (
                 <span className="tone-orange">
                   {' '}
-                  · {board.worktrees.filter((w) => w.stale).length} done
+                  · {board.worktrees.filter((w) => w.done).length} done
                 </span>
               )}
             </button>

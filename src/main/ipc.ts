@@ -16,6 +16,7 @@ import { randomUUID } from 'crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import type {
   ClaudeTask,
+  CloseAnswer,
   ContentSearch,
   MissionTab,
   MissionTabs,
@@ -119,11 +120,20 @@ import {
   runModCommand,
   type ModCommandDeps
 } from './mod-commands'
-import { addedFolders, folderTitle, matchExtraDir, type FolderChip } from '../shared/status-folders'
+import {
+  addedFolders,
+  folderTitle,
+  matchExtraDir,
+  nameOf,
+  type FolderChip
+} from '../shared/status-folders'
 import { sessionHomeDir } from './session-home'
 import { disposeAll, disposeTab, type TabResources } from './tab-lifecycle'
 import { settingsAddedDirs } from './project-dirs'
 import { extraFolders, setOf } from './worktree-set'
+import { askClose, closeOffer, type CloseOffer } from './worktree-remove'
+import { worktreeOf } from './worktree-work'
+import { removeWorktree } from './work-start'
 import { readLoggedWorklogs, saveWorklogPlan } from './worklog-store'
 import { recordCoverage } from './worklog-coverage'
 import { bookWorklogs, fetchBooked, jiraConnect, jiraDisconnect, jiraStatus } from './jira-client'
@@ -855,9 +865,40 @@ export function registerIpc(
   )
   ipcMain.on('clash:offer', (_e, tabId: TabId) => void services.guard.offer(tabId))
   ipcMain.handle('sessions:find', (_e, query: string) => services.findSessions(String(query ?? '')))
-  ipcMain.handle('tab:close', async (_e, tabId: TabId) => {
+  // a tab in a worktree: close it, and remove the worktree too once its work is done
+  ipcMain.handle(
+    'tab:askClose',
+    async (e, tabId: TabId, confirm: string | null): Promise<CloseAnswer> => {
+      const win = BrowserWindow.fromWebContents(e.sender)
+      if (!win) return 'cancel'
+      const look = async (): Promise<CloseOffer | null> => {
+        const tab = status.snapshot(tabId)
+        if (!tab) return null
+        return closeOffer(
+          tab,
+          () => status.allSnapshots(),
+          queue.pending(tabId),
+          (dir) => services.guard.holderFor([dir], tabId)?.name ?? null
+        )
+      }
+      return askClose(win, look, confirm)
+    }
+  )
+  ipcMain.handle('tab:close', async (_e, tabId: TabId, remove?: boolean) => {
+    const cwd = status.snapshot(tabId)?.cwd
+    const root = remove && cwd ? worktreeOf(cwd) : null
+    const exited = root ? ptys.exited(tabId) : null
     await disposeTab(tabId, tabResources)
     windows.release(tabId)
+    if (!root) return
+    await exited
+    const res = await removeWorktree(root)
+    if (res.ok) return
+    void dialog.showMessageBox({
+      type: 'error',
+      message: `${nameOf(root)} was not removed`,
+      detail: res.error
+    })
   })
 
   // A renderer that has just loaded owns no tabs, so anything its window still

@@ -915,15 +915,23 @@ export type StartPlan =
   /** the menu opens: no sure clone, or it is busy */
   | { kind: 'choose'; why?: string }
 
-/** A worktree ▶ session made. */
+/** What closing a tab in a worktree does. */
+export type CloseAnswer = 'cancel' | 'close' | 'remove'
+
+/** A worktree under `.worktrees/`, with its set. */
 export interface BoardWorktree {
   root: string
   repo: string
   branch: string
-  /** why it can go, or null while it is still in use for open work */
-  stale: string | null
+  /** everything in it is merged, or it holds no work */
+  done: boolean
+  why: string
   dirty: boolean
   inUse: boolean
+  /** the one finished set of its repo that is kept for new work */
+  spare: boolean
+  /** last commit or checkout in it */
+  lastUsed: number | null
 }
 
 /** A local clone a Work board card can start a session in. */
