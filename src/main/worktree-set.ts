@@ -5,6 +5,7 @@ import {
   readFileSync,
   rmdirSync,
   rmSync,
+  statSync,
   writeFileSync
 } from 'fs'
 import { basename, dirname, join } from 'path'
@@ -12,11 +13,13 @@ import { parseRemote } from '../shared/repo-links'
 import { nameOf } from '../shared/status-folders'
 import { git } from './jira-start'
 import { settingsAddedDirs } from './project-dirs'
+import { claim, handOver, release } from './worktree-claim'
 
 /** Where worktrees go, next to their repo and out of the sibling scan. */
 export const WORKTREES = '.worktrees'
 /** in a set's folder: what it holds */
 const RECORD = '.claude-term-set.json'
+const OWN_FILES = [RECORD, '.DS_Store']
 
 /** A repo's worktree and its own copies of the extra folders, together in one folder. */
 export interface WorktreeSet {
@@ -52,6 +55,19 @@ function readSet(dir: string): WorktreeSet | null {
 export function setOf(path: string): WorktreeSet | null {
   const m = /^(.*\/\.worktrees\/[^/]+)\/[^/]/.exec(path)
   return m && readSet(m[1])
+}
+
+/** What else is in a set's folder, such as a checkout its session added. */
+export function othersIn(set: WorktreeSet): string[] {
+  const own = new Set([set.main, ...set.copies.map((c) => c.path)])
+  try {
+    return readdirSync(set.dir)
+      .filter((name) => !OWN_FILES.includes(name))
+      .map((name) => join(set.dir, name))
+      .filter((path) => !own.has(path))
+  } catch {
+    return []
+  }
 }
 
 /** A set's copy of an extra folder: no place to start work of its own. */
@@ -115,7 +131,21 @@ export async function mainRef(root: string): Promise<string> {
 }
 
 /** A big repo with LFS files checks out slowly. */
-const WORKTREE_ADD_MS = 180_000
+export const WORKTREE_ADD_MS = 180_000
+
+/** The extra folders `root` shares that a set needs a copy of. */
+export async function copiesFor(root: string): Promise<SetRecord['copies']> {
+  const names = new Set([await repoName(root)])
+  const wanted: SetRecord['copies'] = []
+  for (const original of settingsAddedDirs(root)) {
+    const name = await repoName(original)
+    // what is no checkout can't be copied, and stays shared
+    if (names.has(name) || !existsSync(join(original, '.git'))) continue
+    names.add(name)
+    wanted.push({ name, original })
+  }
+  return wanted
+}
 
 /**
  * A worktree of `repo` in a set of its own, with a copy of every extra folder
@@ -129,17 +159,10 @@ export async function createSet(
   const own = await repoName(root)
   const dir = claimFolder(dirname(root), own)
   const main = join(dir, own)
+  claim(dir)
   try {
     await git(root, ['worktree', 'add', ...add(main)], WORKTREE_ADD_MS)
-    const names = new Set([basename(main)])
-    const wanted: { name: string; original: string }[] = []
-    for (const original of settingsAddedDirs(root)) {
-      const name = await repoName(original)
-      // what is no checkout can't be copied, and stays shared
-      if (names.has(name) || !existsSync(join(original, '.git'))) continue
-      names.add(name)
-      wanted.push({ name, original })
-    }
+    const wanted = await copiesFor(root)
     // all of them settle first: what is still being made can't be undone
     const made = await Promise.allSettled(
       wanted.map(async ({ name, original }) => {
@@ -152,9 +175,11 @@ export async function createSet(
     if (failed) throw failed.reason
     const record: SetRecord = { main: basename(main), copies: wanted }
     writeFileSync(join(dir, RECORD), JSON.stringify(record, null, 2))
+    handOver(dir, true)
     return readSet(dir)!
   } catch (e) {
     await undo(dir)
+    release(dir)
     throw e
   }
 }
@@ -173,6 +198,12 @@ async function undo(dir: string): Promise<void> {
   }
 }
 
+/** Where the repo's worktrees are. */
+export async function worktreePaths(root: string): Promise<string[]> {
+  const list = await git(root, ['worktree', 'list', '--porcelain'])
+  return [...list.matchAll(/^worktree (.+)$/gm)].map((m) => m[1]).filter(existsSync)
+}
+
 /** The worktree under `.worktrees/` that has `branch` checked out. */
 export async function worktreeOn(root: string, branch: string): Promise<string | null> {
   const list = await git(root, ['worktree', 'list', '--porcelain'])
@@ -187,8 +218,12 @@ export async function worktreeOn(root: string, branch: string): Promise<string |
   return null
 }
 
+/** A worktree, not a clone or a plain folder. */
+const isLinked = (path: string): boolean =>
+  !!statSync(join(path, '.git'), { throwIfNoEntry: false })?.isFile()
+
 /** What would be lost if `path` went, or null: its branches stay in the repo. */
-async function unsaved(path: string): Promise<string | null> {
+export async function unsaved(path: string): Promise<string | null> {
   if (await git(path, ['status', '--porcelain'])) return 'uncommitted changes'
   const kept = await git(path, ['for-each-ref', '--contains', 'HEAD', '--count=1'])
   return kept ? null : 'commits on no branch'
@@ -200,7 +235,13 @@ const REMOVE_MS = 10 * 60_000
 /** Remove a worktree through its main clone, with its whole set if it has one; branches stay. */
 export async function removeWithSet(root: string): Promise<void> {
   const set = setOf(root)
-  const members = set ? [...set.copies.map((c) => c.path), set.main].filter(existsSync) : [root]
+  const others = set ? othersIn(set) : []
+  for (const path of others) {
+    if (!isLinked(path)) throw new Error(`${basename(set!.dir)} also holds ${basename(path)}`)
+  }
+  const members = set
+    ? [...others, ...set.copies.map((c) => c.path), set.main].filter(existsSync)
+    : [root]
   for (const path of members) {
     const why = await unsaved(path)
     if (why) throw new Error(`${basename(path)} has ${why}`)
@@ -209,7 +250,7 @@ export async function removeWithSet(root: string): Promise<void> {
     await git(await mainClone(path), ['worktree', 'remove', path], REMOVE_MS)
   }
   if (!set) return
-  for (const own of [RECORD, '.DS_Store']) rmSync(join(set.dir, own), { force: true })
+  for (const own of OWN_FILES) rmSync(join(set.dir, own), { force: true })
   // fails when something else was put there
   rmdirSync(set.dir)
 }

@@ -14,6 +14,7 @@ import {
   type CloneState
 } from './work-start'
 import { mainClone, setOf } from './worktree-set'
+import { resetCopies, type InUse } from './worktree-ready'
 import { setupFor } from './worktree-setup'
 import { nameOf } from '../shared/status-folders'
 import { worktreeNote } from './work-start-data'
@@ -28,6 +29,7 @@ export interface CardSessionDeps {
   refresh: () => void
   /** why another session's folder can't take one more, or null */
   heldBy?: (folder: string) => string | null
+  inUse?: InUse
 }
 
 type Choice = { start: BoardStart; state: CloneState } | { worktreeOf: string }
@@ -152,18 +154,19 @@ export async function startFromCard(
   let setup: string | undefined
   let worktree = false
   if ('worktreeOf' in choice) {
-    const wt = await addWorktree(item, choice.worktreeOf)
+    const wt = await addWorktree(item, choice.worktreeOf, deps.inUse)
     if (!wt.ok) {
       return pick === 'auto'
         ? { ok: false, error: `every clone is busy (${busy()}); no worktree: ${wt.error}` }
         : wt
     }
-    worktree = true
+    // said as "a new worktree"
+    worktree = !wt.reused
     ;({ start } = wt)
     state = await cloneState(item, start, snaps)
     const { root } = start
     setup = await setupFor(setOf(root) ?? { dir: root, main: root, copies: [] })
-    note = worktreeNote(setup)
+    note = worktreeNote(setup, wt.reused)
   } else {
     ;({ start, state } = choice)
   }
@@ -175,6 +178,14 @@ export async function startFromCard(
 
   const heldNow = pick === 'auto' && state.kind !== 'takeover' ? deps.heldBy?.(start.root) : null
   if (heldNow) return { ok: false, error: heldNow }
+  const set = state.kind === 'takeover' && setOf(start.root)
+  if (set) {
+    try {
+      await resetCopies(set)
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  }
   const res = await prepareStart(item, start, snaps, [note, extra].filter(Boolean).join('\n\n'))
   if (!res.ok) return res
   const launch = { prompt: res.prompt || undefined, setup }

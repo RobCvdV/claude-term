@@ -2,7 +2,9 @@ import { BrowserWindow, dialog } from 'electron'
 import { execFileSync } from 'child_process'
 import type { ClashChoice, ClashKind, Holder } from './folder-clash'
 import { nameOf } from '../shared/status-folders'
-import { createSet, mainClone, mainRef } from './worktree-set'
+import { mainClone, mainRef } from './worktree-set'
+import { readySet, type InUse } from './worktree-ready'
+import { worktreeNote } from './work-start-data'
 import { setupFor } from './worktree-setup'
 
 /** Ask what a second session in a folder should do; `open` when its tab already runs. */
@@ -54,21 +56,19 @@ export function isClean(dir: string): boolean {
   }
 }
 
-/** A new worktree of the repo `folder` is in, on its main branch; or why it failed. */
+/** A worktree for the session of the repo `folder` is in, on its main branch; or why it failed. */
 export async function addSessionWorktree(
-  folder: string
+  folder: string,
+  inUse?: InUse
 ): Promise<{ path: string; note: string; setup?: string } | { error: string }> {
   try {
     const root = await mainClone(folder)
     const base = await mainRef(root).catch(() => 'HEAD')
-    const set = await createSet(root, (path) => ['--detach', path, base])
+    const { set, reused } = await readySet(root, { branch: null, base }, inUse)
     const setup = await setupFor(set)
     const note =
-      `claude-term: this session moved to a fresh git worktree at ${base},` +
-      ` because another session writes in ${folder}. Make a branch before you commit.` +
-      (setup
-        ? ` \`${setup}\` ran before this session started.`
-        : ' Nothing is installed or built yet.')
+      `claude-term: this session moved to a git worktree of its own at ${base},` +
+      ` because another session writes in ${folder}. Make a branch before you commit. ${worktreeNote(setup, reused)}`
     return { path: set.main, note, setup }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) }

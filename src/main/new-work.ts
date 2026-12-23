@@ -4,7 +4,8 @@ import { isReusable, sessionStage } from '../shared/session-stage'
 import { nameOf } from '../shared/status-folders'
 import { git } from './jira-start'
 import { worktreeNote } from './work-start-data'
-import { createSet, mainClone, mainRef } from './worktree-set'
+import { mainClone, mainRef, setOf } from './worktree-set'
+import { readySet, resetCopies, type InUse } from './worktree-ready'
 import { setupFor } from './worktree-setup'
 
 const tabName = (s: TabStatus): string => s.sessionName || nameOf(s.cwd)
@@ -43,20 +44,23 @@ export async function headOf(folder: string): Promise<{ branch: string; dirty: b
   return { branch: branch || 'HEAD', dirty: !!status }
 }
 
-/** A new worktree of `folder`'s repo, detached at origin's main branch, for new work. */
+/** A worktree of `folder`'s repo for new work, detached at origin's main branch: a finished one, or new. */
 export async function freshWorktree(
   folder: string,
-  why: string
-): Promise<{ ok: true; dir: string; note: string; setup?: string } | { ok: false; error: string }> {
+  why: string,
+  inUse?: InUse
+): Promise<
+  | { ok: true; dir: string; note: string; setup?: string; reused: boolean }
+  | { ok: false; error: string }
+> {
   try {
-    const root = await mainClone(folder)
-    const base = await mainRef(root)
-    const set = await createSet(root, (path) => ['--detach', path, base])
+    const base = await mainRef(await mainClone(folder))
+    const { set, reused } = await readySet(folder, { branch: null, base }, inUse)
     const setup = await setupFor(set)
     const note =
-      `claude-term: this session starts in a fresh worktree at ${base}, because ${why}.` +
-      ` Make a branch before you commit. ${worktreeNote(setup)}`
-    return { ok: true, dir: set.main, note, setup }
+      `claude-term: this session starts in a worktree of its own at ${base}, because ${why}.` +
+      ` Make a branch before you commit. ${worktreeNote(setup, reused)}`
+    return { ok: true, dir: set.main, note, setup, reused }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
@@ -68,6 +72,8 @@ export async function toMainBranch(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     if ((await headOf(folder)).dirty) return { ok: false, error: 'it has uncommitted changes' }
+    const set = setOf(folder)
+    if (set) await resetCopies(set)
     const base = await mainRef(folder)
     const local = base.replace(/^origin\//, '')
     try {
