@@ -187,6 +187,11 @@ describe('worktreeWork', () => {
       why: 'next-2/lib: 1 commit on HEAD not in main',
       dirty: false
     })
+    rmSync(join(copy, '.git'))
+    expect(await worktreeWork(set.main)).toEqual({
+      stage: 'unknown',
+      why: 'git state not readable'
+    })
     expect(worktreeOf(join(copy, 'src'))).toBe(set.main)
     expect(worktreeOf(next)).toBeNull()
   })

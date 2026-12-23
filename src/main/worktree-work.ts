@@ -59,10 +59,10 @@ const UNKNOWN_MS = 5_000
 export async function worktreeWork(root: string, maxAgeMs = RECHECK_MS): Promise<WorktreeWork> {
   const paths = foldersOf(root)
   const heads = await Promise.all(
-    paths.map((p) =>
-      git(p, ['status', '--porcelain=v2', '--branch']).then((s) => s ?? 'unreadable')
-    )
+    paths.map((p) => git(p, ['status', '--porcelain=v2', '--branch']))
   )
+  // no answer would read as no changes
+  if (heads.some((h) => !h)) return { stage: 'unknown', why: 'git state not readable' }
   const key = heads.join('\n\n')
   const hit = judged.get(root)
   if (hit && hit.key === key) {
