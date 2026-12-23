@@ -16,6 +16,7 @@ import {
 import { mainClone, setOf } from './worktree-set'
 import { resetCopies, type InUse } from './worktree-ready'
 import { setupFor } from './worktree-setup'
+import { tabIn } from './worktree-work'
 import { nameOf } from '../shared/status-folders'
 import { worktreeNote } from './work-start-data'
 
@@ -47,6 +48,21 @@ function describe(item: WorkItem, start: BoardStart, state: CloneState): string 
   return `${nameOf(start.root)} — ${what}${how}`
 }
 
+/** Per repo a clone to make a worktree of, also when only worktrees of it are offered. */
+export async function mainsOf(starts: readonly BoardStart[]): Promise<Map<string, string>> {
+  const mains = new Map<string, string>()
+  const clonesFirst = [...starts].sort(
+    (a, b) => Number(isWorktree(a.root)) - Number(isWorktree(b.root))
+  )
+  for (const { root } of clonesFirst) {
+    const ref = await remoteOf(root)
+    if (!ref || mains.has(ref.repo)) continue
+    const clone = isWorktree(root) ? await mainClone(root).catch(() => null) : root
+    if (clone) mains.set(ref.repo, clone)
+  }
+  return mains
+}
+
 /** Every clone with its state, then a new worktree per repo; null when dismissed. */
 async function choose(
   win: BrowserWindow | null,
@@ -54,13 +70,7 @@ async function choose(
   states: CloneState[]
 ): Promise<Choice | null> {
   const switching = !!item.ticket || item.starts.some((s) => s.branch)
-  const mains = new Map<string, string>()
-  if (switching) {
-    for (const s of item.starts) {
-      const ref = isWorktree(s.root) ? null : await remoteOf(s.root)
-      if (ref && !mains.has(ref.repo)) mains.set(ref.repo, s.root)
-    }
-  }
+  const mains = switching ? await mainsOf(item.starts) : new Map<string, string>()
   return new Promise((resolve) => {
     if (!win) return resolve(null)
     const template: Electron.MenuItemConstructorOptions[] = item.starts.map((start, i) => ({
@@ -180,6 +190,8 @@ export async function startFromCard(
   if (heldNow) return { ok: false, error: heldNow }
   const set = state.kind === 'takeover' && setOf(start.root)
   if (set) {
+    const other = tabIn(deps.snapshots(), set.dir, 'tabId' in state ? state.tabId : undefined)
+    if (other) return { ok: false, error: `another tab works in ${nameOf(set.main)}` }
     try {
       await resetCopies(set)
     } catch (e) {

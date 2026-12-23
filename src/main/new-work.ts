@@ -7,6 +7,7 @@ import { worktreeNote } from './work-start-data'
 import { mainClone, mainRef, setOf } from './worktree-set'
 import { readySet, resetCopies, type InUse } from './worktree-ready'
 import { setupFor } from './worktree-setup'
+import { tabIn } from './worktree-work'
 
 const tabName = (s: TabStatus): string => s.sessionName || nameOf(s.cwd)
 
@@ -35,11 +36,12 @@ export function folderBusy(
   return null
 }
 
-/** The checked-out branch and whether anything is uncommitted. */
+/** The checked-out branch and whether anything is uncommitted; no answer counts as uncommitted. */
 export async function headOf(folder: string): Promise<{ branch: string; dirty: boolean }> {
   const [branch, status] = await Promise.all([
     git(folder, ['branch', '--show-current']).catch(() => ''),
-    git(folder, ['status', '--porcelain']).catch(() => '')
+    // other sessions work there too: no lock on their index
+    git(folder, ['--no-optional-locks', 'status', '--porcelain']).catch(() => 'unreadable')
   ])
   return { branch: branch || 'HEAD', dirty: !!status }
 }
@@ -97,6 +99,12 @@ export interface ReuseDeps {
   activate: (tabId: string) => void
 }
 
+/** Another tab in the set `tab` is in: starting over resets all of it. */
+function inSet(snapshots: readonly TabStatus[], tab: TabStatus): TabStatus | undefined {
+  const set = setOf(tab.cwd)
+  return set ? tabIn(snapshots, set.dir, tab.tabId) : undefined
+}
+
 /** Start over in a done session's tab, on its repo's main branch: no work of its own is left. */
 export async function reuseTab(
   deps: ReuseDeps,
@@ -109,7 +117,8 @@ export async function reuseTab(
   const name = `"${tabName(tab)}"`
   const { stage, why } = sessionStage(tab)
   if (!isReusable(stage)) return { ok: false, error: `${name} is ${stage}: ${why}` }
-  const other = snaps.find((s) => s.tabId !== tabId && s.claudeActive && s.cwd === tab.cwd)
+  const other =
+    snaps.find((s) => s.tabId !== tabId && s.claudeActive && s.cwd === tab.cwd) ?? inSet(snaps, tab)
   if (other) return { ok: false, error: `"${tabName(other)}" also works in ${tab.cwd}` }
   if (tab.git) {
     const res = await deps.toMain(tab.cwd)

@@ -7,9 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ app: { getPath: () => tmpdir() }, safeStorage: {} }))
 vi.mock('./app-settings', () => ({ appSettings: () => ({}) }))
 
-import type { BoardStart, WorkItem } from '../shared/types'
+import type { BoardStart, TabStatus, WorkItem } from '../shared/types'
 import { cloneState, removeWorktree } from './work-start'
-import { freshWorktree, toMainBranch } from './new-work'
+import { mainsOf } from './card-session'
+import { freshWorktree, headOf, reuseTab, toMainBranch } from './new-work'
 import { arrived, claim, expectTabs, isReserved, release } from './worktree-claim'
 import { readySet } from './worktree-ready'
 import type { WorktreeSet } from './worktree-set'
@@ -160,11 +161,33 @@ describe('new work in a named set', () => {
     expect(git(set.copies[0].path, 'branch', '--show-current')).toBe('')
   })
 
+  it('does not start over while another tab is in one of its copies', async () => {
+    const set = await used()
+    const tab = (tabId: string, cwd: string): TabStatus =>
+      ({ tabId, cwd, git: null, addedDirs: [], extraRepos: [], activity: 'idle' }) as never
+    const deps = {
+      snapshots: () => [tab('t1', set.main), tab('t2', set.copies[0].path)],
+      toMain: vi.fn(),
+      restart: vi.fn(),
+      activate: vi.fn()
+    }
+    expect(await reuseTab(deps, 't1')).toMatchObject({ ok: false })
+    expect(deps.toMain).not.toHaveBeenCalled()
+    expect(deps.restart).not.toHaveBeenCalled()
+  })
+
+  it('a checkout git cannot read counts as holding changes', async () => {
+    expect((await headOf(join(dir, 'gone'))).dirty).toBe(true)
+  })
+
   it('a card does not switch only its main folder', async () => {
     const set = await used()
     const card = { kind: 'pr', ticket: null, prs: [{ branch: 'fix/z' }] } as unknown as WorkItem
     const start: BoardStart = { root: set.main, branch: 'fix/z', sure: true }
     expect(await cloneState(card, start, [])).toEqual({ kind: 'busy', why: 'on no branch' })
+    // a worktree of the clone is still offered
+    git(set.main, 'remote', 'set-url', 'origin', 'https://github.com/me/app.git')
+    expect([...(await mainsOf([start]))]).toEqual([['app', app]])
   })
 })
 
