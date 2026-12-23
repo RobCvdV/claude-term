@@ -1,5 +1,5 @@
-import { BrowserWindow, dialog, Menu } from 'electron'
-import type { BoardStart, BoardWorktree, TabStatus, WorkItem } from '../shared/types'
+import { BrowserWindow, Menu } from 'electron'
+import type { BoardStart, TabStatus, WorkItem } from '../shared/types'
 import type { PtyManager } from './pty-manager'
 import type { StatusServer } from './status-server'
 import type { TerminalWindows } from './terminal-windows'
@@ -11,7 +11,6 @@ import {
   isWorktree,
   prepareStart,
   remoteOf,
-  removeWorktree,
   type CloneState
 } from './work-start'
 import { mainClone, setOf } from './worktree-set'
@@ -193,75 +192,4 @@ export async function startFromCard(
   deps.refresh()
   const started = { ok: true, folder: res.cwd, worktree }
   return res.warnings.length ? { ...started, error: `Jira: ${res.warnings.join('; ')}` } : started
-}
-
-const worktreeName = (wt: BoardWorktree): string =>
-  `${setOf(wt.root) ? nameOf(wt.root) : wt.repo} / ${wt.branch || 'no branch'}`
-
-/** The worktrees ▶ session made, to remove: those that can go first, without asking. */
-export function worktreeMenu(
-  win: BrowserWindow | null,
-  worktrees: readonly BoardWorktree[],
-  changed: () => void
-): Promise<ActionResult> {
-  return new Promise((resolve) => {
-    if (!win || !worktrees.length) return resolve({ ok: false })
-    let picked = false
-    const remove = async (list: readonly BoardWorktree[]): Promise<void> => {
-      const failed: string[] = []
-      for (const wt of list) {
-        const res = await removeWorktree(wt.root)
-        if (!res.ok) failed.push(`${worktreeName(wt)}: ${res.error}`)
-      }
-      changed()
-      resolve(failed.length ? { ok: false, error: failed.join('; ') } : { ok: true })
-    }
-    const keepOpen = async (wt: BoardWorktree): Promise<void> => {
-      const { response } = await dialog.showMessageBox(win, {
-        type: 'question',
-        buttons: ['Cancel', 'Remove'],
-        defaultId: 0,
-        cancelId: 0,
-        message: `Remove ${worktreeName(wt)}?`,
-        detail: 'Its work still looks open. The branch and its commits stay in the repo.'
-      })
-      if (response === 1) await remove([wt])
-      else resolve({ ok: false })
-    }
-    const removable = (wt: BoardWorktree): boolean => !wt.inUse && !wt.dirty
-    const sorted = [...worktrees].sort((a, b) => Number(!!b.stale) - Number(!!a.stale))
-    const template: Electron.MenuItemConstructorOptions[] = sorted.map((wt) => {
-      const state = wt.inUse
-        ? 'open in a tab'
-        : wt.dirty
-          ? 'uncommitted changes'
-          : (wt.stale ?? 'work still open')
-      return {
-        label: `Remove ${worktreeName(wt)} — ${state}`,
-        enabled: removable(wt),
-        click: () => {
-          picked = true
-          void (wt.stale ? remove([wt]) : keepOpen(wt))
-        }
-      }
-    })
-    const done = sorted.filter((wt) => wt.stale && removable(wt))
-    if (done.length > 1) {
-      template.unshift(
-        {
-          label: `Remove all ${done.length} that can go`,
-          click: () => {
-            picked = true
-            void remove(done)
-          }
-        },
-        { type: 'separator' }
-      )
-    }
-    // on macOS the close callback can fire before the item's click
-    Menu.buildFromTemplate(template).popup({
-      window: win,
-      callback: () => setTimeout(() => !picked && resolve({ ok: false }), 200)
-    })
-  })
 }

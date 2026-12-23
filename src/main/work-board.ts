@@ -1,6 +1,7 @@
 import { homedir } from 'os'
 import type {
   BoardCi,
+  BoardWorktree,
   BranchHistoryEntry,
   ReviewItem,
   StartPlan,
@@ -30,10 +31,12 @@ import {
 import { startsFor, type LocalRepo } from './work-start-data'
 import { commanderPrs, commanderTickets, type CommanderBoard } from './commander-board-data'
 import { lastSessionOn, listWorktrees, localRepos, planStart } from './work-start'
+import { diskUse, removedDir, settledWork } from './worktree-work'
 
 const POLL_MS = 5 * 60_000
 /** a first baseline soon after launch, so changes notify from the next sweep on */
 const FIRST_SWEEP_MS = 30_000
+const LOOKUPS_MS = 20_000
 
 interface Sources {
   tickets: BoardTicket[]
@@ -77,6 +80,8 @@ export class WorkBoard {
       contexts: () => WorkContext[]
       reviews: () => ReviewItem[]
       snapshots: () => TabStatus[]
+      /** a session writes in the folder */
+      heldBy: (dir: string) => boolean
       history: () => BranchHistoryEntry[]
       isOpen: () => boolean
       /** sweep while the board is closed too */
@@ -119,6 +124,26 @@ export class WorkBoard {
     return this.repos
   }
 
+  /** The worktrees as they are now, for removing some. */
+  async worktreesNow(): Promise<BoardWorktree[]> {
+    this.repos = await localRepos(this.seedRoots())
+    const worktrees = await listWorktrees(
+      this.repos,
+      this.deps.snapshots(),
+      this.deps.heldBy,
+      settledWork
+    )
+    this.publish({ worktrees })
+    return worktrees
+  }
+
+  /** One of them, looked at again. */
+  async worktreeNow(root: string): Promise<BoardWorktree | null> {
+    const repo = this.repos.filter((r) => r.root === root)
+    const [wt] = await listWorktrees(repo, this.deps.snapshots(), this.deps.heldBy, settledWork)
+    return wt ?? null
+  }
+
   /** Reviews or settings changed: rebuild the cards without fetching. */
   rejoin(): void {
     this.publish({ items: this.join() })
@@ -156,30 +181,24 @@ export class WorkBoard {
       items.map((i) => planStart(i, snaps, resumable).catch(() => null))
     )
     this.plans = new Map(items.map((item, n) => [item.id, plans[n]]))
-    const prs = [...this.sources.bitbucket, ...this.sources.github.prs]
-    const worktrees = await listWorktrees(
-      this.repos,
-      snaps,
-      new Set(prs.map((p) => p.pr.branch)),
-      this.activeTickets()
-    )
+    const worktrees = await listWorktrees(this.repos, snaps, this.deps.heldBy)
     this.publish({ items: this.join(), worktrees })
-  }
-
-  /** My tickets still on the board (not past Deploy / Beta / Done). */
-  private activeTickets(): Set<string> {
-    const jira = this.deps.contexts().find((c) => c.jira)?.jira
-    return new Set(
-      this.sources.tickets
-        .filter((t) => !jira || !excludedStatus(t.status, jira.excludeStatuses))
-        .map((t) => t.key)
-    )
+    // measured by the time someone opens the list
+    if (this.deps.isOpen())
+      void diskUse(
+        worktrees.map((w) => removedDir(w.root)),
+        0
+      )
   }
 
   /** One sweep at a time; a caller during one waits for it, a fresh one for the next. */
   private sweep(fresh = false): Promise<void> {
     if (!this.sweepRun) {
-      this.sweepRun = this.sweepOnce(fresh).finally(() => (this.sweepRun = null))
+      this.sweepRun = this.sweepOnce(fresh).finally(() => {
+        this.sweepRun = null
+        // by then the worktrees' first PR lookups are back
+        if (this.deps.isOpen()) setTimeout(() => this.replan(), LOOKUPS_MS)
+      })
       return this.sweepRun
     }
     if (!fresh) return this.sweepRun

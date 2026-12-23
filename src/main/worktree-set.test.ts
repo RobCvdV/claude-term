@@ -19,7 +19,8 @@ vi.mock('./app-settings', () => ({
 
 import { nameOf } from '../shared/status-folders'
 import type { BoardStart, TabStatus, WorkItem } from '../shared/types'
-import { addWorktree, cloneState, listWorktrees, localRepos } from './work-start'
+import { addWorktree, cloneState, localRepos } from './work-start'
+import { worktreeOf, worktreeWork } from './worktree-work'
 import {
   createSet,
   extraFolders,
@@ -168,32 +169,31 @@ describe('createSet', () => {
   })
 })
 
-describe('listWorktrees', () => {
-  it('judges a set by all its folders', async () => {
+describe('worktreeWork', () => {
+  it('judges a set by all its folders, and again once something changes in one', async () => {
     const set = await createSet(next, detached)
     const copy = join(set.dir, 'lib')
-    const list = async (open: string[] = []): Promise<unknown> => {
-      const repos = (await localRepos([next])).filter((r) => r.root === set.main)
-      return (await listWorktrees(repos, [], new Set(open), new Set()))[0]
-    }
-    expect(await list()).toMatchObject({ stale: 'holds no work', dirty: false, inUse: false })
-    git(copy, 'switch', '-q', '-c', 'fix/lib')
-    git(copy, 'commit', '-q', '--allow-empty', '-m', 'b')
-    expect(await list()).toMatchObject({ stale: null })
-    // its own branch is merged and gone, the copy's was never pushed
-    git(set.main, 'switch', '-q', '-c', 'fix/x')
-    git(set.main, 'push', '-q', '-u', 'origin', 'fix/x')
-    git(set.main, 'push', '-q', 'origin', ':fix/x')
-    git(set.main, 'fetch', '-q', '--prune')
-    expect(await list()).toMatchObject({ branch: 'fix/x', stale: null })
-    git(copy, 'push', '-q', '-u', 'origin', 'fix/lib')
-    expect(await list(['fix/lib'])).toMatchObject({ stale: null })
-    expect(await list()).toMatchObject({ stale: 'branch deleted upstream' })
-    git(copy, 'push', '-q', 'origin', ':fix/lib')
-    git(copy, 'fetch', '-q', '--prune')
-    expect(await list()).toMatchObject({ stale: 'branch deleted upstream' })
+    expect(await worktreeWork(set.main)).toEqual({ stage: 'done', why: 'holds no work' })
     writeFileSync(join(copy, 'new.ts'), '')
-    expect(await list()).toMatchObject({ dirty: true })
+    expect(await worktreeWork(set.main)).toEqual({
+      stage: 'unfinished',
+      why: 'next-2/lib: 1 uncommitted change',
+      dirty: true
+    })
+    git(copy, 'add', '.')
+    git(copy, 'commit', '-q', '-m', 'on no branch')
+    expect(await worktreeWork(set.main)).toMatchObject({
+      stage: 'unfinished',
+      why: 'next-2/lib: 1 commit on HEAD not in main',
+      dirty: false
+    })
+    rmSync(join(copy, '.git'))
+    expect(await worktreeWork(set.main)).toEqual({
+      stage: 'unknown',
+      why: 'git state not readable'
+    })
+    expect(worktreeOf(join(copy, 'src'))).toBe(set.main)
+    expect(worktreeOf(next)).toBeNull()
   })
 })
 

@@ -958,7 +958,7 @@ async function countAfter(cwd: string, commit: string): Promise<number | null> {
   return count === null ? null : parseInt(count, 10) || 0
 }
 
-async function gitInfo(cwd: string): Promise<GitInfo | null> {
+export async function gitInfo(cwd: string): Promise<GitInfo | null> {
   const branch = await runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])
   if (branch === null) return null
   const [porcelain, upstream, remoteUrl, topLevel] = await Promise.all([

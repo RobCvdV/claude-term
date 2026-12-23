@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
+  CloseAnswer,
   TabLaunch,
   CompanionInfo,
   PairingInfo,
@@ -80,7 +81,10 @@ export interface ClaudeTermApi {
     /** `restore`: a saved tab comes back as it was, never asked about */
     opts?: { restore?: boolean }
   ): Promise<TabInfo | null>
-  closeTab(tabId: TabId): Promise<void>
+  /** `remove`: its worktree goes too */
+  closeTab(tabId: TabId, remove?: boolean): Promise<void>
+  /** for a tab in a worktree, instead of asking `confirm` */
+  askClose(tabId: TabId, confirm: string | null): Promise<CloseAnswer>
   /** ask again what a session blocked by another one's folder should do */
   offerFolderClash(tabId: TabId): void
   /** Drop every tab main still holds for this window. A renderer calls it as it
@@ -364,7 +368,8 @@ const api: ClaudeTermApi = {
   boot: () => ipcRenderer.invoke('window:boot'),
   createTab: (cwd, resume, addedDirs, removedDirs, launch, opts) =>
     ipcRenderer.invoke('tab:create', cwd, resume, addedDirs, removedDirs, launch, opts),
-  closeTab: (tabId) => ipcRenderer.invoke('tab:close', tabId),
+  closeTab: (tabId, remove) => ipcRenderer.invoke('tab:close', tabId, remove),
+  askClose: (tabId, confirm) => ipcRenderer.invoke('tab:askClose', tabId, confirm),
   offerFolderClash: (tabId) => ipcRenderer.send('clash:offer', tabId),
   resetTabs: () => ipcRenderer.invoke('tab:reset'),
   restartTab: (tabId) => ipcRenderer.invoke('tab:restart', tabId),

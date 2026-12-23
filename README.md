@@ -217,8 +217,10 @@ come from it, and Mission control's ticket pills too; without it, from Jira.
   one and every clone is busy, it gets a new worktree instead.
   Right-click shows every clone's state, plus **New worktree**, which checks the branch out under
   `.worktrees/` next to the repo (see **Worktree sets**) and first runs `worktreeSetup[<repo>]`
-  (e.g. `npm ci`) in the tab when set. **Worktrees** in the header removes them again; those whose branch is gone upstream, or
-  whose ticket left your work, are marked done.
+  (e.g. `npm ci`) in the tab when set. **Worktrees** in the header lists them with their state, age
+  and size, to remove one, or all finished ones: everything in them is merged, or they hold no work.
+  The newest finished set of a repo stays for the next work. Closing a tab in a finished worktree
+  offers to remove it too.
 - Builds, reviews and ticket moves on work without a tab notify like a tab's own, also while the
   board is closed (Settings → Watch my open work in the background).
 - **Worktree sets**: a new worktree gets a numbered folder of its own, such as `.worktrees/next-4/`,

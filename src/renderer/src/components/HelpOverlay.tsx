@@ -401,7 +401,8 @@ function Guide(): React.JSX.Element {
           resumes its last conversation or starts one about the card; the chip says which, and
           whether it takes over a clone&apos;s tab whose work is done. When that clone is busy, or
           on right-click, a menu shows every clone&apos;s state plus <b>New worktree</b>;{' '}
-          <b>Worktrees</b> in the header removes them again.
+          <b>Worktrees</b> in the header lists them with their state, age and size, to remove one or
+          all finished ones. Closing a tab in a finished worktree offers to remove it too.
         </p>
       </section>
       <section>

@@ -571,11 +571,22 @@ export default function App(): React.JSX.Element {
     forgetDraft(tabId)
   }, [])
 
+  const closing = useRef(new Set<TabId>())
   const closeTab = useCallback(
-    (tabId: TabId): void => {
+    async (tabId: TabId): Promise<void> => {
       const confirmMsg = closeTabConfirmMessage(statuses[tabId])
-      if (confirmMsg && !window.confirm(confirmMsg)) return
-      void window.claudeTerm.closeTab(tabId)
+      let remove = false
+      if (statuses[tabId]?.cwd.includes('/.worktrees/')) {
+        if (closing.current.has(tabId)) return
+        closing.current.add(tabId)
+        const answer = await window.claudeTerm
+          .askClose(tabId, confirmMsg)
+          .catch(() => (!confirmMsg || window.confirm(confirmMsg) ? 'close' : 'cancel'))
+          .finally(() => closing.current.delete(tabId))
+        if (answer === 'cancel') return
+        remove = answer === 'remove'
+      } else if (confirmMsg && !window.confirm(confirmMsg)) return
+      void window.claudeTerm.closeTab(tabId, remove)
       forgetTab(tabId)
     },
     [statuses, forgetTab]

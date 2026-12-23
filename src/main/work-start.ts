@@ -21,15 +21,8 @@ import { cardPrompt, lastBranchIn, resumePrompt, type LocalRepo } from './work-s
 import { readProjectSettings } from './project-settings'
 import { isReusable, sessionStage } from '../shared/session-stage'
 import { nameOf } from '../shared/status-folders'
-import {
-  createSet,
-  holdsUnpushed,
-  isSetCopy,
-  removeWithSet,
-  setOf,
-  WORKTREES,
-  worktreeOn
-} from './worktree-set'
+import { createSet, isSetCopy, removeWithSet, setOf, WORKTREES, worktreeOn } from './worktree-set'
+import { lastUsed, removedDir, tabIn, worktreeWork, type WorktreeWork } from './worktree-work'
 
 const remotes = new Map<string, RepoRef | null>()
 
@@ -322,68 +315,48 @@ export async function planStart(
 /** Plans run on every tab change; git state that old is good enough for a label. */
 const PLAN_GIT_MAX_AGE_MS = 20_000
 
-/** Every one detached at a commit that is in its origin's main already. */
-async function holdsNothing(roots: string[]): Promise<boolean> {
-  const each = roots.map(async (root) => {
-    const refs = await git(root, ['for-each-ref', '--contains', 'HEAD', 'refs/remotes/origin'])
-    return (
-      !(await headState(root, 0)).current && !!refs && /origin\/(main|master|HEAD)$/m.test(refs)
-    )
-  })
-  return (await Promise.all(each)).every(Boolean)
-}
-
 /**
- * Every worktree ▶ session made, with whether it can go: no open PR for its
- * set, and its branch was deleted upstream, its ticket left my work, or it holds no work.
+ * Every worktree under `.worktrees/`, with why it can go: all of it is merged,
+ * or it holds no work.
  */
 export async function listWorktrees(
   repos: readonly LocalRepo[],
   snapshots: readonly TabStatus[],
-  openBranches: ReadonlySet<string>,
-  activeTickets: ReadonlySet<string>
+  /** another session writes there without having it as a folder */
+  heldBy: (dir: string) => boolean = () => false,
+  work: (root: string) => Promise<WorktreeWork> = worktreeWork
 ): Promise<BoardWorktree[]> {
-  return Promise.all(
+  const found = await Promise.all(
     repos
       .filter((r) => isWorktree(r.root) && !isSetCopy(r.root))
       .map(async (r): Promise<BoardWorktree> => {
-        const set = setOf(r.root)
-        const { current: branch, dirty } = await headState(r.root, 0)
-        const copies = await Promise.all((set?.copies ?? []).map((c) => headState(c.path, 0)))
-        const open =
-          [branch, ...copies.map((c) => c.current)].some((b) => openBranches.has(b)) ||
-          (await Promise.all((set?.copies ?? []).map((c) => holdsUnpushed(c.path)))).some(Boolean)
-        const track = branch
-          ? await git(r.root, [
-              'for-each-ref',
-              '--format=%(upstream:track)',
-              `refs/heads/${branch}`
-            ])
-          : null
-        const key = branchTicket(branch)
-        const stale = open
-          ? null
-          : !branch
-            ? (await holdsNothing([r.root, ...(set?.copies ?? []).map((c) => c.path)]))
-              ? 'holds no work'
-              : null
-            : track?.includes('[gone]')
-              ? 'branch deleted upstream'
-              : key && !activeTickets.has(key)
-                ? `${key} is no longer in your work`
-                : null
+        const [{ current: branch }, { stage, why, dirty }] = await Promise.all([
+          headState(r.root, 0),
+          work(r.root)
+        ])
+        const dir = removedDir(r.root)
         return {
           root: r.root,
           repo: r.ref.repo,
           branch,
-          stale,
-          dirty: dirty || copies.some((c) => c.dirty),
-          inUse:
-            tabsIn(snapshots, r.root).length > 0 ||
-            (set?.copies ?? []).some((c) => tabsIn(snapshots, c.path).length > 0)
+          done: stage === 'done',
+          why,
+          dirty: !!dirty,
+          inUse: !!tabIn(snapshots, dir) || heldBy(dir),
+          spare: false,
+          lastUsed: lastUsed(r.root)
         }
       })
   )
+  // the newest finished set of a repo stays ready for its next work
+  const spares = new Map<string, BoardWorktree>()
+  for (const wt of found) {
+    if (!wt.done || wt.inUse || !setOf(wt.root)) continue
+    const best = spares.get(wt.repo)
+    if (!best || (wt.lastUsed ?? 0) > (best.lastUsed ?? 0)) spares.set(wt.repo, wt)
+  }
+  for (const wt of spares.values()) wt.spare = true
+  return found
 }
 
 /** Remove a worktree and its set; its branch stays. */

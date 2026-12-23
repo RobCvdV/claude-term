@@ -407,6 +407,16 @@ export class PtyManager {
     this.tabs.delete(tabId)
   }
 
+  /** Resolves when the tab's shell is gone, or after a while; ask before killing it. */
+  exited(tabId: TabId, timeoutMs = 5_000): Promise<void> {
+    const tab = this.tabs.get(tabId)
+    if (!tab || tab.exited) return Promise.resolve()
+    return Promise.race([
+      new Promise<void>((resolve) => tab.proc.onExit(() => resolve())),
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))
+    ])
+  }
+
   /** Kill every pty and resolve once each exit callback has been delivered.
    *  Quitting while node-pty's exit events are still queued aborts the whole
    *  process: the ThreadSafeFunction fires into the dying Node environment and
