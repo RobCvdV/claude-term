@@ -1,3 +1,4 @@
+import { arrived } from './worktree-claim'
 import type { WorktreeWork } from './worktree-work'
 import { execFileSync } from 'child_process'
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
@@ -119,14 +120,15 @@ describe('addWorktree', () => {
     const res = await addWorktree(item, repo)
     expect(res).toEqual({
       ok: true,
-      start: { root: join(dir, '.worktrees', 'app-2', 'app'), branch: 'feature/x', sure: true }
+      start: { root: join(dir, '.worktrees', 'app-2', 'app'), branch: 'feature/x', sure: true },
+      reused: false
     })
     if (!res.ok) return
     expect(isWorktree(res.start.root)).toBe(true)
     expect(
       execFileSync('git', ['-C', res.start.root, 'branch', '--show-current']).toString().trim()
     ).toBe('feature/x')
-    expect(await addWorktree(item, repo)).toEqual(res)
+    expect(await addWorktree(item, repo)).toEqual({ ...res, reused: true })
   })
 })
 
@@ -172,6 +174,10 @@ describe('listWorktrees / removeWorktree', () => {
       why: 'because'
     })
     const free = (): boolean => false
+    // handed to a session whose tab isn't there yet
+    expect((await listWorktrees(repos, [], free, work('done')))[0].inUse).toBe(true)
+    expect((await removeWorktree(root)).ok).toBe(false)
+    arrived(root)
     const [listed] = await listWorktrees(repos, [], free, work('done'))
     expect(listed).toMatchObject({
       repo: 'app',

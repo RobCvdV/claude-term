@@ -5,6 +5,7 @@ import { checkoutWorktree } from './work-start'
 import { worktreeNote } from './work-start-data'
 import { mainClone, setOf } from './worktree-set'
 import { setupFor } from './worktree-setup'
+import type { InUse } from './worktree-ready'
 
 /** upper case only: `release-1` is a branch */
 const TICKET_RE = /^[A-Z][A-Z0-9]+-\d+$/
@@ -30,7 +31,8 @@ export type WorktreeTab =
 export async function prepareWorktreeTab(
   from: string,
   target: string,
-  prompt = ''
+  prompt = '',
+  inUse?: InUse
 ): Promise<WorktreeTab> {
   try {
     const root = await mainClone(from)
@@ -42,7 +44,8 @@ export async function prepareWorktreeTab(
     } else {
       pick = await namedBranch(root, target)
     }
-    const dir = await checkoutWorktree(root, pick.branch, pick.exists, pick.base)
+    const { branch, exists, base } = pick
+    const { path: dir, reused } = await checkoutWorktree(root, branch, exists, base, inUse)
     let first = ''
     let warnings: string[] = []
     if (key) {
@@ -54,7 +57,7 @@ export async function prepareWorktreeTab(
     const setup = await setupFor(setOf(dir) ?? { dir, main: dir, copies: [] })
     const text = [first, prompt.trim()].filter(Boolean).join('\n\n')
     const launch: TabLaunch = text
-      ? { prompt: `${text}\n\n${worktreeNote(setup)}`, setup }
+      ? { prompt: `${text}\n\n${worktreeNote(setup, reused)}`, setup }
       : { claude: true, setup }
     return { ok: true, dir, branch: pick.branch, created: !pick.exists, launch, warnings }
   } catch (e) {

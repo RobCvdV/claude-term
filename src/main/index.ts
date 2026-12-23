@@ -1,4 +1,5 @@
-import { isSetCopy } from './worktree-set'
+import { isSetCopy, setOf } from './worktree-set'
+import { expectTabs } from './worktree-claim'
 import { app, shell, BrowserWindow, dialog, ipcMain } from 'electron'
 import { join } from 'path'
 import { existsSync, readFileSync, writeFileSync } from 'fs'
@@ -31,6 +32,7 @@ import { worktreeMenu } from './worktree-remove'
 import {
   folderBusy,
   freshWorktree,
+  idleFolders,
   headOf,
   reuseTab,
   toMainBranch,
@@ -228,6 +230,7 @@ function openStartupWindows(saved: ReturnType<IpcHandles['loadSession']>): void 
     windows.create({ mode: 'fresh', cwd })
     return
   }
+  expectTabs(restore.flatMap((w) => w.tabs.flatMap((t) => [t.cwd, ...(t.addedDirs ?? [])])))
   for (const w of restore) {
     windows.create(
       { mode: 'restore', session: { tabs: w.tabs, activeIndex: w.activeIndex } },
@@ -294,7 +297,8 @@ app.whenReady().then(async () => {
     ptys: services.ptys,
     status: services.status,
     refresh: () => board.refresh(),
-    heldBy: (folder: string) => heldBy(folder)
+    heldBy: (folder: string) => heldBy(folder),
+    inUse: services.inUse
   }
   // an assistant can't answer the clash dialog: it hears why instead
   const heldBy = (folder: string): string | null => {
@@ -339,14 +343,18 @@ app.whenReady().then(async () => {
       boardItems(await viewed(), services.status.allSnapshots(), (tabId) =>
         services.sessionClock.idleSince(tabId)
       ),
-    projects: async () =>
-      (await board.localClones())
-        .filter((r) => !isSetCopy(r.root))
-        .map((r) => ({
-          folder: r.root,
-          repo: `${r.ref.owner}/${r.ref.repo}`,
-          worktree: isWorktree(r.root)
-        })),
+    projects: async () => {
+      const clones = (await board.localClones()).filter(
+        (r) => existsSync(r.root) && !isSetCopy(r.root)
+      )
+      const idle = await idleFolders(clones, services.status.allSnapshots(), heldBy)
+      return clones.map((r) => ({
+        folder: r.root,
+        repo: `${r.ref.owner}/${r.ref.repo}`,
+        worktree: isWorktree(r.root),
+        idle: idle.has(r.root)
+      }))
+    },
     open: async ({ folder, itemId, sessionId, reuseTabId, prompt }) => {
       const win = windows.focusedOrPrimary()
       if (sessionId) return openSession(sessionId, prompt)
@@ -373,23 +381,22 @@ app.whenReady().then(async () => {
       if (!folder || !known.has(folder)) return { ok: false, error: 'not a known project folder' }
       if (!win) return { ok: false, error: 'no terminal window' }
       // new work never mixes into a checkout another session's work sits in
-      const busy = folderBusy(
-        folder,
-        services.status.allSnapshots(),
-        await headOf(folder),
-        heldBy(folder)
-      )
+      const busy =
+        folderBusy(folder, services.status.allSnapshots(), await headOf(folder), heldBy(folder)) ??
+        (setOf(folder) ? 'a worktree is made ready as a whole first' : null)
       let dir = folder
       let launch: TabLaunch = { prompt }
+      let worktree = false
       if (busy) {
-        const wt = await freshWorktree(folder, busy)
+        const wt = await freshWorktree(folder, busy, services.inUse)
         if (!wt.ok) return { ok: false, error: `${busy}; no worktree: ${wt.error}` }
         dir = wt.dir
+        worktree = !wt.reused
         launch = { prompt: [prompt, wt.note].filter(Boolean).join('\n\n'), setup: wt.setup }
       }
       bringForward(win)
       win.webContents.send('folder:openTab', dir, launch)
-      return { ok: true, folder: dir, worktree: !!busy }
+      return { ok: true, folder: dir, worktree }
     }
   }
   ipcMain.on('board:replan', () => board.replan())

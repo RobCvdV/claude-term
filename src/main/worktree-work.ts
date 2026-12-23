@@ -1,12 +1,12 @@
 import { execFile } from 'child_process'
-import { readFileSync, statSync } from 'fs'
+import { existsSync, readFileSync, statSync } from 'fs'
 import { join } from 'path'
 import { repoStage, worstOf, type RepoStage } from '../shared/session-stage'
 import { isTrunkBranch } from '../shared/repo-links'
 import type { GitInfo, TabStatus } from '../shared/types'
 import { git } from './git-diff'
 import { gitInfo } from './status-server'
-import { setOf, WORKTREES } from './worktree-set'
+import { othersIn, setOf, WORKTREES } from './worktree-set'
 
 /** Where the work in a worktree, its whole set included, stands. */
 export interface WorktreeWork {
@@ -21,7 +21,9 @@ export const removedDir = (root: string): string => setOf(root)?.dir ?? root
 
 const foldersOf = (root: string): string[] => {
   const set = setOf(root)
-  return set ? [set.main, ...set.copies.map((c) => c.path)] : [root]
+  if (!set) return [root]
+  const added = othersIn(set).filter((p) => existsSync(join(p, '.git')))
+  return [set.main, ...set.copies.map((c) => c.path), ...added]
 }
 
 /** The worktree `path` is in, a set's main one for its copies; null outside `.worktrees`. */

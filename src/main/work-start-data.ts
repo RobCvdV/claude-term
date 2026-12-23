@@ -2,11 +2,18 @@ import type { BoardStart, BranchHistoryEntry, WorkContext, WorkItem } from '../s
 import { branchTicket, jiraLabelsFor } from '../shared/jira-labels'
 import type { RepoRef } from '../shared/repo-links'
 
-/** Told to a session that starts in a new worktree. */
-export const worktreeNote = (setup: string | undefined): string =>
-  setup
-    ? `This is a fresh git worktree; \`${setup}\` ran in the terminal before this session started.`
+/** Told to a session that starts in a worktree. */
+export function worktreeNote(setup: string | undefined, reused: boolean): string {
+  const ran = setup && `\`${setup}\` ran in the terminal before this session started.`
+  if (reused) {
+    const left =
+      'This git worktree was used before: what git ignores, such as dependencies and builds, is left from then and may be out of date.'
+    return [left, ran].filter(Boolean).join(' ')
+  }
+  return ran
+    ? `This is a fresh git worktree; ${ran}`
     : 'This is a fresh git worktree: dependencies are not installed and nothing is built yet.'
+}
 
 /** A menu, not a directory listing. */
 const MAX_STARTS = 12

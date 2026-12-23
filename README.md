@@ -214,7 +214,7 @@ come from it, and Mission control's ticket pills too; without it, from Jira.
   asking Claude about the card. The chip says which (`↻ resume`, `▶ new`, `· idle tab` when it
   takes over a clone's tab whose work is done, `▶ choose…` when the usual clone is busy). A clone
   is busy while any session in it is not done or free (see Mission control). When Claudia starts
-  one and every clone is busy, it gets a new worktree instead.
+  one and every clone is busy, it gets a worktree of its own instead.
   Right-click shows every clone's state, plus **New worktree**, which checks the branch out under
   `.worktrees/` next to the repo (see **Worktree sets**) and first runs `worktreeSetup[<repo>]`
   (e.g. `npm ci`) in the tab when set. **Worktrees** in the header lists them with their state, age
@@ -226,7 +226,9 @@ come from it, and Mission control's ticket pills too; without it, from Jira.
 - **Worktree sets**: a new worktree gets a numbered folder of its own, such as `.worktrees/next-4/`,
   holding the repo and a copy of every extra folder from its settings (`additionalDirectories`)
   that is a git checkout, each at its origin's main. The session works in those copies, and is asked
-  before it writes in a shared original. Removing one removes the whole set, unless a folder in it
+  before it writes in a shared original. New work takes a finished set that no tab or session is in
+  before a new one is made: all its folders go back to main first, and what git ignores
+  (dependencies, builds) stays. Removing one removes the whole set, unless a folder in it
   has uncommitted changes or commits on no branch.
 - Contexts live in `workContexts`, worktree setup commands in `worktreeSetup`, both in the app's
   `app-settings.json`.

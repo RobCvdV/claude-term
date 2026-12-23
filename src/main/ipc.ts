@@ -132,7 +132,9 @@ import { disposeAll, disposeTab, type TabResources } from './tab-lifecycle'
 import { settingsAddedDirs } from './project-dirs'
 import { extraFolders, setOf } from './worktree-set'
 import { askClose, closeOffer, type CloseOffer } from './worktree-remove'
-import { worktreeOf } from './worktree-work'
+import { tabIn, worktreeOf } from './worktree-work'
+import { arrived } from './worktree-claim'
+import type { InUse } from './worktree-ready'
 import { removeWorktree } from './work-start'
 import { readLoggedWorklogs, saveWorklogPlan } from './worklog-store'
 import { recordCoverage } from './worklog-coverage'
@@ -211,6 +213,8 @@ export interface AppServices {
   naming: SessionNaming
   /** one writing session per folder */
   guard: FolderGuard
+  /** a tab is in the folder, or a session writes there */
+  inUse: InUse
   sessionIndex: SessionIndex
   /** sessions, open or ended, best match first */
   findSessions: (query: string) => SessionMatch[]
@@ -247,6 +251,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     settingsCache.set(cwd, { at: Date.now(), dirs })
     return dirs
   }
+  const inUse: InUse = (dir) => !!tabIn(status.allSnapshots(), dir) || !!guard.holderFor([dir])
   const guard: FolderGuard = new FolderGuard({
     snapshots: () => status.allSnapshots(),
     snapshot: (tabId) => status.snapshot(tabId),
@@ -275,7 +280,7 @@ export function createServices(windows: TerminalWindows): AppServices {
       void ptys.restart(tabId)
     },
     moveToWorktree: async (tabId, folder, sessionId) => {
-      const wt = await addSessionWorktree(folder)
+      const wt = await addSessionWorktree(folder, inUse)
       if ('error' in wt) {
         const win = windows.windowOfTab(tabId)
         const box = { type: 'error' as const, message: 'No worktree made', detail: wt.error }
@@ -647,6 +652,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     hub,
     naming,
     guard,
+    inUse,
     sessionIndex,
     findSessions,
     screens,
@@ -740,7 +746,7 @@ export function registerIpc(
           false
         )
         if (choice === 'worktree') {
-          const wt = await addSessionWorktree(dir)
+          const wt = await addSessionWorktree(dir, services.inUse)
           if ('error' in wt) {
             void dialog.showMessageBox({
               type: 'error',
@@ -771,6 +777,7 @@ export function registerIpc(
       // or statusline added_dirs, so this is their only way into the UI
       const seeded = [...new Set([...(addedDirs ?? []), ...extraFolders(dir)])]
       status.registerTab(tabId, dir, seeded.filter(existsSync), homeUnclaimed, removedDirs ?? [])
+      arrived(dir)
       if (target) {
         const revive = target
         const spawn = async (): Promise<void> => {
@@ -887,13 +894,12 @@ export function registerIpc(
   ipcMain.handle('tab:close', async (_e, tabId: TabId, remove?: boolean) => {
     const cwd = status.snapshot(tabId)?.cwd
     const root = remove && cwd ? worktreeOf(cwd) : null
-    const exited = root ? ptys.exited(tabId) : null
+    // claimed before the tab is gone: new work must not start in it meanwhile
+    const removal = root ? removeWorktree(root, ptys.exited(tabId)) : null
     await disposeTab(tabId, tabResources)
     windows.release(tabId)
-    if (!root) return
-    await exited
-    const res = await removeWorktree(root)
-    if (res.ok) return
+    const res = await removal
+    if (!root || !res || res.ok) return
     void dialog.showMessageBox({
       type: 'error',
       message: `${nameOf(root)} was not removed`,
@@ -1693,7 +1699,7 @@ export function registerIpc(
   ): Promise<{ ok: boolean; text: string }> => {
     const cwd = status.getCwd(tabId)
     if (!cwd) return { ok: false, text: 'no working directory' }
-    const res = await prepareWorktreeTab(cwd, target, prompt)
+    const res = await prepareWorktreeTab(cwd, target, prompt, services.inUse)
     if (!res.ok) return { ok: false, text: res.error }
     const what = `${res.created ? 'new branch ' : ''}${res.branch}`
     const open = status.allSnapshots().find((s) => s.cwd === res.dir)

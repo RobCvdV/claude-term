@@ -197,6 +197,30 @@ describe('worktreeWork', () => {
   })
 })
 
+describe('a checkout a session added to its set', () => {
+  it('counts for the set, and goes with it', async () => {
+    const set = await createSet(next, detached)
+    const added = join(set.dir, 'lib-fix')
+    git(lib, 'worktree', 'add', '-q', '-b', 'fix/added', added, 'origin/main')
+    writeFileSync(join(added, 'new.ts'), '')
+    expect(await worktreeWork(set.main)).toMatchObject({
+      stage: 'unfinished',
+      why: 'next-2/lib-fix: 1 uncommitted change'
+    })
+    await expect(removeWithSet(set.main)).rejects.toThrow('lib-fix has uncommitted changes')
+    rmSync(join(added, 'new.ts'))
+    await removeWithSet(set.main)
+    expect(sets()).toEqual([])
+  })
+
+  it('nothing goes while the folder holds something that is no worktree', async () => {
+    const set = await createSet(next, detached)
+    writeFileSync(join(set.dir, 'notes.md'), 'x')
+    await expect(removeWithSet(set.main)).rejects.toThrow('next-2 also holds notes.md')
+    expect(existsSync(set.main) && existsSync(set.copies[0].path)).toBe(true)
+  })
+})
+
 describe('removeWithSet', () => {
   it('takes the whole set, and keeps the branches', async () => {
     const set = await createSet(next, (p) => ['-b', 'fix/x', p, 'origin/main'])

@@ -21,7 +21,9 @@ import { cardPrompt, lastBranchIn, resumePrompt, type LocalRepo } from './work-s
 import { readProjectSettings } from './project-settings'
 import { isReusable, sessionStage } from '../shared/session-stage'
 import { nameOf } from '../shared/status-folders'
-import { createSet, isSetCopy, removeWithSet, setOf, WORKTREES, worktreeOn } from './worktree-set'
+import { isSetCopy, removeWithSet, setOf, WORKTREES, worktreeOn } from './worktree-set'
+import { claim, handOver, isReserved, release } from './worktree-claim'
+import { readySet, type InUse } from './worktree-ready'
 import { lastUsed, removedDir, tabIn, worktreeWork, type WorktreeWork } from './worktree-work'
 
 const remotes = new Map<string, RepoRef | null>()
@@ -148,14 +150,20 @@ export async function cloneState(
   const own = users.find((s) => s.cwd === root)
   const live = users.filter((s) => s.claudeActive && s !== own)
   if (live.length) return { kind: 'busy', why: `"${tabName(live[0])}" has a session in it` }
-  return own ? { kind: 'takeover', tabId: own.tabId } : { kind: 'free' }
+  if (own) return { kind: 'takeover', tabId: own.tabId }
+  // a set changes as a whole, once all of it is finished
+  if (!wanted(current) && setOf(root)) {
+    return { kind: 'busy', why: `on ${current || 'no branch'}` }
+  }
+  return { kind: 'free' }
 }
 
-/** A new worktree of `root` on the card's branch (found, or created for a ticket). */
+/** A worktree of `root` on the card's branch (found, or created for a ticket). */
 export async function addWorktree(
   item: WorkItem,
-  root: string
-): Promise<{ ok: true; start: BoardStart } | { ok: false; error: string }> {
+  root: string,
+  inUse?: InUse
+): Promise<{ ok: true; start: BoardStart; reused: boolean } | { ok: false; error: string }> {
   try {
     let branch = item.prs[0]?.branch ?? ''
     let exists = true
@@ -168,31 +176,32 @@ export async function addWorktree(
     } else {
       return { ok: false, error: 'no branch to check out' }
     }
-    const path = await checkoutWorktree(root, branch, exists, base)
-    return { ok: true, start: { root: path, branch, sure: true } }
+    const { path, reused } = await checkoutWorktree(root, branch, exists, base, inUse)
+    return { ok: true, start: { root: path, branch, sure: true }, reused }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
 }
 
 /**
- * `branch` of `root` in a worktree of its own: added unless it is there
- * already. A branch that doesn't exist yet starts at `base`.
+ * `branch` of `root` in a worktree of its own: the one it is in already, a
+ * finished one, or a new one. A branch that doesn't exist yet starts at `base`.
  */
 export async function checkoutWorktree(
   root: string,
   branch: string,
   exists: boolean,
-  base: string | null
-): Promise<string> {
+  base: string | null,
+  inUse?: InUse
+): Promise<{ path: string; reused: boolean }> {
   const there = exists ? await worktreeOn(root, branch) : null
-  if (there) return there
-  const set = await createSet(root, (path) =>
-    exists
-      ? [path, branch]
-      : [...(base ? ['--no-track'] : []), '-b', branch, path, ...(base ? [base] : [])]
-  )
-  return set.main
+  if (there) {
+    if (!handOver(removedDir(there))) throw new Error(`${nameOf(there)} is being changed`)
+    return { path: there, reused: true }
+  }
+  const { set, reused } = await readySet(root, { branch, exists, base }, inUse)
+  heads.delete(set.main)
+  return { path: set.main, reused }
 }
 
 /** Conversations older than this are not worth resuming. */
@@ -342,7 +351,7 @@ export async function listWorktrees(
           done: stage === 'done',
           why,
           dirty: !!dirty,
-          inUse: !!tabIn(snapshots, dir) || heldBy(dir),
+          inUse: !!tabIn(snapshots, dir) || heldBy(dir) || isReserved(dir),
           spare: false,
           lastUsed: lastUsed(r.root)
         }
@@ -359,13 +368,21 @@ export async function listWorktrees(
   return found
 }
 
-/** Remove a worktree and its set; its branch stays. */
-export async function removeWorktree(root: string): Promise<{ ok: boolean; error?: string }> {
+/** Remove a worktree and its set, once `after` is there; its branch stays. */
+export async function removeWorktree(
+  root: string,
+  after?: Promise<void>
+): Promise<{ ok: boolean; error?: string }> {
+  const dir = removedDir(root)
+  if (!claim(dir)) return { ok: false, error: 'a session is starting in it' }
   try {
+    await after
     await removeWithSet(root)
     heads.delete(root)
     return { ok: true }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  } finally {
+    release(dir)
   }
 }
