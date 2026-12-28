@@ -121,7 +121,7 @@ async function session(
 describe.runIf(RUN_E2E)('mod-held prompts end to end', () => {
   it('asks an expired permission again, and runs it once a phone allows', async () => {
     const s = await session(
-      'Use the Bash tool to run exactly: mkdir spike-proof-empty   — then stop.',
+      'Use the Bash tool, with its timeout set to 45000, to run exactly: mkdir spike-proof-empty   — then stop.',
       8_000
     )
     try {
