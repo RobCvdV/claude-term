@@ -418,11 +418,12 @@ export const register: Register = (on) => {
 
   // A permission nobody answered before its hook ran out comes back denied with
   // EXPIRED_REASON. Ask again as a question, which has no time limit, and on
-  // Allow re-run the very same call: claude-term lets that one through.
+  // Allow send the call through its permission check again: claude-term answers
+  // that one. ($.tool.call would skip the check, so Claude Code refuses it.)
   on('tool.call', async ($, e, next) => {
     if (e.tool === 'AskUserQuestion') return next(e)
     const input = { ...(e as unknown as Record<string, unknown>) }
-    for (const reserved of ['tool', 'tool_use_id', 'agentId']) delete input[reserved]
+    for (const reserved of ['tool', 'tool_use_id', 'agentId', 'requestMeta']) delete input[reserved]
     const toolName = e.tool
     await report($, 'tool.start', { tool: toolName, detail: callDetail(input) })
     let r: Awaited<ReturnType<typeof next>>
@@ -448,13 +449,6 @@ export const register: Register = (on) => {
     }
     if (answer !== 'Allow') return { deny: reask.reason ?? 'The user denied this.' }
     await call($, 'approve', { toolName, input })
-    const again = await $.tool.call({ tool: toolName, ...input } as never)
-    // Claude Code checks an answer a hook gives against the tool's output shape,
-    // and a failed run's error text is not that shape: hand it on as a refusal,
-    // which the model reads the same way.
-    const failed = again as { isError?: boolean; text?: unknown }
-    if (failed.isError)
-      return { deny: typeof failed.text === 'string' ? failed.text : 'It failed.' }
-    return again
+    return next(e)
   })
 }

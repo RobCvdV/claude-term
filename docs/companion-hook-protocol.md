@@ -144,9 +144,9 @@ answers } }` while `next` is pending closes the dialog, and the model sees the
   reason the mod's `tool.call` wrapper sees as `{ isError: true, text }`.
 - A mod may not `$.tool.call` AskUserQuestion; `$.ui.ask` is the way, and it
   still passes through the mod's own `AskUserQuestion` hook.
-- `$.tool.call` re-runs a call through the permission check (skipping the
-  calling hook), so a one-shot approval on the `PermissionRequest` hook lets the
-  re-run through.
+- A second `next(e)` in the `tool.call` hook sends the call through the permission
+  check again, so a one-shot approval on the `PermissionRequest` hook lets it run
+  (CLI 2.1.358). `$.tool.call` skips that check and is refused for the model's call.
 
 So `PreToolUse` now matches only `ExitPlanMode`, and a question reaching
 `PermissionRequest` (item 6) is left to the mod rather than held twice.
