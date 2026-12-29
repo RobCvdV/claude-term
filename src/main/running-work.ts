@@ -54,6 +54,18 @@ export function wakeupWork(w: Wakeup | null | undefined, now: number): RunningWo
   return [{ kind: 'wakeup', label: `${w.reason} (at ${hm})`.slice(0, MAX_LABEL), since: null }]
 }
 
+/** What a background session had running when the app quit. */
+export interface SavedWork {
+  work: RunningWork[]
+  wakeup: Wakeup | null
+}
+
+/** What of that still counts; `tasks` is how many tasks its job says it runs, null when unknown. */
+export function restoredWork(saved: SavedWork, tasks: number | null, now: number): RunningWork[] {
+  const work = saved.work.filter((w) => w.kind !== 'wakeup' && (w.kind === 'shell' || tasks !== 0))
+  return [...work, ...wakeupWork(saved.wakeup, now)]
+}
+
 /**
  * What keeps a tab busy outside a turn. The shell's own command is left out
  * while a Claude session runs: that command is the session.

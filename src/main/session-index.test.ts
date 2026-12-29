@@ -12,6 +12,16 @@ describe('a session moved to the background', () => {
     expect(index.get('again')?.moved).toBe(true)
   })
 
+  it('remembers what it had running until nothing is left', () => {
+    const index = new SessionIndex(null)
+    index.carryOver('old', 'moved', 1)
+    const work = [{ kind: 'shell', label: 'npm run build', since: null }]
+    index.saveRunning('moved', { work, wakeup: null }, 2)
+    expect(index.get('moved')).toMatchObject({ moved: true, running: { work } })
+    index.saveRunning('moved', { work: [], wakeup: null }, 3)
+    expect(index.get('moved')?.running).toBeUndefined()
+  })
+
   it('is not made of any other session', () => {
     const index = new SessionIndex(null)
     index.put(blankRecord('own', 1))

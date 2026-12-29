@@ -22,11 +22,13 @@ import { branchPullRequest } from './pr-links'
 import { ticketStatus } from './ticket-status'
 import {
   backgroundWork,
+  restoredWork,
   runningOf,
   scheduledWakeup,
   startedMonitor,
   stillRunning,
   wakeupWork,
+  type SavedWork,
   type Wakeup
 } from './running-work'
 import { attachedActivity } from './attached-activity'
@@ -363,6 +365,26 @@ export class StatusServer {
       live: false,
       since: Date.now()
     })
+  }
+
+  /** What the tabs' background sessions have running, for the next run. */
+  attachedWork(): Array<{ sessionId: string; saved: SavedWork }> {
+    return [...this.attached].flatMap(([tabId, { sessionId }]) => {
+      const tab = this.tabs.get(tabId)
+      if (!tab || tab.status.sessionId !== sessionId) return []
+      return [{ sessionId, saved: { work: tab.background ?? [], wakeup: tab.wakeup ?? null } }]
+    })
+  }
+
+  /** Show what an attached session still had running: it reports that only after a turn. */
+  restoreWork(tabId: TabId, saved: SavedWork): void {
+    const tab = this.tabs.get(tabId)
+    const jobId = this.jobOf(tabId)
+    if (!tab || tab.background?.length) return
+    const now = Date.now()
+    tab.wakeup = saved.wakeup && saved.wakeup.at > now ? saved.wakeup : null
+    tab.background = restoredWork(saved, jobId ? (readJob(jobId)?.tasks ?? null) : null, now)
+    this.refreshRunning(tab)
   }
 
   /** The background job the tab is attached to, if any. */
@@ -966,9 +988,12 @@ export class StatusServer {
       tab.status.activity = 'idle'
       tab.status.busySince = null
       // a compaction starts the session anew with everything still running
-      if (evt.source !== 'compact') this.forgetWork(tab)
-      else tab.background = []
-      tab.status.running = runningOf(true, null, [])
+      // and a session just moved to the background took its commands along
+      const movedHere =
+        evt.source !== 'clear' && this.attached.get(tabId)?.sessionId === evt.session_id
+      if (evt.source === 'compact') tab.background = []
+      else if (!movedHere) this.forgetWork(tab)
+      tab.status.running = runningOf(true, null, tab.background ?? [])
       this.onUpdate(tab.status)
       return
     }

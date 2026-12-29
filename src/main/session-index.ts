@@ -1,5 +1,6 @@
 import { readFileSync, renameSync, writeFileSync } from 'fs'
 import type { SessionTicket } from '../shared/session-ticket'
+import type { SavedWork } from './running-work'
 
 /** What claude-term remembers of a session, open or ended, by session id. */
 export interface SessionRecord {
@@ -25,6 +26,8 @@ export interface SessionRecord {
   moved?: boolean
   /** a moved session's title from Claude Code itself, which it reports only when it works */
   title?: string
+  /** what it had running in the background at the last quit */
+  running?: SavedWork
 }
 
 const MAX_RECORDS = 3000
@@ -98,6 +101,11 @@ export class SessionIndex {
   keepMoved(from: string, to: string, now: number): void {
     if (!this.records.get(from)?.moved) return
     this.put({ ...(this.records.get(to) ?? blankRecord(to, now)), moved: true })
+  }
+
+  saveRunning(sessionId: string, saved: SavedWork, now: number): void {
+    const rec = this.records.get(sessionId) ?? blankRecord(sessionId, now)
+    this.put({ ...rec, running: saved.work.length > 0 ? saved : undefined })
   }
 
   /** The session goes on under a new id (moved to the background). */

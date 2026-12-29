@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { HookEvent } from '../shared/types'
-import { backgroundWork, runningOf, scheduledWakeup, wakeupWork } from './running-work'
+import {
+  backgroundWork,
+  restoredWork,
+  runningOf,
+  scheduledWakeup,
+  wakeupWork
+} from './running-work'
 
 describe('backgroundWork', () => {
   it('names a task by its command, else its description', () => {
@@ -62,5 +68,27 @@ describe('scheduled wakeups', () => {
     ])
     expect(wakeupWork(wakeup, at + 300_000)).toEqual([])
     expect(wakeupWork(null, at)).toEqual([])
+  })
+})
+
+describe('restoredWork', () => {
+  const shell = { kind: 'shell', label: 'npm run build', since: null, id: 'b1' }
+  const agent = { kind: 'subagent', label: 'look around', since: null, id: 'a1' }
+  const monitor = { kind: 'monitor', label: 'ci', since: null, id: 'm1' }
+
+  it('keeps everything, monitors too, when its job says nothing', () => {
+    const saved = { work: [shell, agent, monitor], wakeup: null }
+    expect(restoredWork(saved, null, 0)).toEqual(saved.work)
+  })
+
+  it('leaves the shells to the process check once the job says nothing runs', () => {
+    expect(restoredWork({ work: [shell, agent, monitor], wakeup: null }, 0, 0)).toEqual([shell])
+  })
+
+  it('leaves out a wakeup that is past', () => {
+    const wakeup = { at: 1000, reason: 'check' }
+    const saved = { work: wakeupWork(wakeup, 0), wakeup }
+    expect(restoredWork(saved, null, 500)).toHaveLength(1)
+    expect(restoredWork(saved, null, 2000)).toEqual([])
   })
 })

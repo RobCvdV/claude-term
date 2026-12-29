@@ -186,15 +186,17 @@ export async function resolveRevive(sessionId: string, projectsDir?: string): Pr
 export function readJob(
   jobId: string,
   jobsDir = join(claudeConfigDir(), 'jobs')
-): { state: string | null; tempo: string | null } | null {
+): { state: string | null; tempo: string | null; tasks: number | null } | null {
   try {
     const job = JSON.parse(readFileSync(join(jobsDir, jobId, 'state.json'), 'utf8')) as {
       state?: unknown
       tempo?: unknown
+      inFlight?: { tasks?: unknown }
     }
     return {
       state: typeof job.state === 'string' ? job.state : null,
-      tempo: typeof job.tempo === 'string' ? job.tempo : null
+      tempo: typeof job.tempo === 'string' ? job.tempo : null,
+      tasks: typeof job.inFlight?.tasks === 'number' ? job.inFlight.tasks : null
     }
   } catch {
     return null

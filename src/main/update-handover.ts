@@ -40,7 +40,8 @@ export async function handOverSessions(d: HandoverDeps): Promise<boolean> {
         .catch((err): MoveResult => ({ ok: false, reason: String(err?.message ?? err) }))
       if (res.ok) {
         const note = restoreNote({ how: 'moved', ...tab, commands: [] }, d.now())
-        if (note) d.notes.add(res.sessionId, note, tab.monitors.length, tab.busy)
+        const n = tab.monitors.length
+        if (note) d.notes.add(res.sessionId, note, n, tab.busy, n === 0)
       }
       done++
       show()

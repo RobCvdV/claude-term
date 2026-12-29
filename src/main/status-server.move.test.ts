@@ -113,6 +113,35 @@ describe('the move itself', () => {
   })
 })
 
+describe('what a moved session has running', () => {
+  const shellTask = { id: 'b1', type: 'shell', status: 'running', command: 'npm run build' }
+
+  it('is kept through its start in the background, and shown by the next run', async () => {
+    await hook('PostToolUse', monitorCall)
+    await hook('Stop', { background_tasks: [shellTask, monitorTask] })
+    server.beginMove('t1')
+    server.endMove('t1', { sessionId: 'new', jobId: 'job' })
+    await hook('SessionStart', { session_id: 'new', source: 'resume' })
+    const [{ sessionId, saved }] = server.attachedWork()
+    expect(sessionId).toBe('new')
+
+    server.registerTab('t2', '/tmp', [], false)
+    server.markClaudeActive('t2', 'new')
+    server.markAttached('t2', 'new', 'job')
+    server.restoreWork('t2', saved)
+    expect(server.snapshot('t2')?.running).toMatchObject([{ label: 'npm run build' }])
+    server.markTaskEnded('t2', 'b1')
+    expect(server.snapshot('t2')?.running).toEqual([])
+  })
+
+  it('is gone after a /clear', async () => {
+    await hook('Stop', { background_tasks: [shellTask] })
+    server.endMove('t1', { sessionId: 'new', jobId: 'job' })
+    await hook('SessionStart', { session_id: 'new', source: 'clear' })
+    expect(server.attachedWork()[0].saved.work).toEqual([])
+  })
+})
+
 describe('reports of background sessions', () => {
   const line = (session_id: string): object => ({ session_id, session_name: `name ${session_id}` })
 

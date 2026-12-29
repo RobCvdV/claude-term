@@ -52,8 +52,11 @@ describe('handOverSessions', () => {
     expect(s.log).toEqual([])
   })
 
-  it('leaves a note only for the session that lost a monitor', async () => {
-    const s = setup([tab('a'), tab('b', { monitors: [monitor], busy: false })], moved)
+  it('leaves no note for an idle session that lost nothing', async () => {
+    const s = setup(
+      [tab('a', { busy: false }), tab('b', { monitors: [monitor], busy: false })],
+      moved
+    )
     expect(await handOverSessions(s.deps)).toBe(true)
     expect(Object.keys(s.notes)).toEqual(['new-b'])
     expect(s.notes['new-b']).toContain('watch ci')
@@ -68,7 +71,7 @@ describe('handOverSessions', () => {
     )
     expect(await handOverSessions(s.deps)).toBe(false)
     expect(s.log.slice(-2)).toEqual(['confirm b: it waits for your answer', 'reattach a j-a'])
-    expect(s.notes).toEqual({})
+    expect(Object.keys(s.notes)).toEqual(['new-a'])
   })
 
   it('restarting anyway tells the cut-off session what it was doing', async () => {
