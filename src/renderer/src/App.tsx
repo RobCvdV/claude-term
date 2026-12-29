@@ -24,6 +24,7 @@ import { CompanionPanel } from './components/CompanionPanel'
 import { HelpOverlay } from './components/HelpOverlay'
 import { SettingsPanel } from './components/SettingsPanel'
 import { autoTabTitle, composeWindowTitle, sessionTitle } from './tab-title'
+import type { TabLook } from '../../shared/project-colors'
 import { WINDOW_KIND, windowTitle } from '../../shared/window-titles'
 import { insertIndexAt, moveItem, tabCenters } from './tab-reorder'
 import { needsInput, nextAttentionTab } from './attention'
@@ -87,6 +88,15 @@ function shellEscape(path: string): string {
   return /[^A-Za-z0-9_\-./]/.test(path) ? `'${path.replace(/'/g, `'\\''`)}'` : path
 }
 
+/** `map` with this tab's value; null takes it out. The same object when nothing changes. */
+function withValue<T>(map: Record<TabId, T>, tabId: TabId, value: T | null): Record<TabId, T> {
+  if ((map[tabId] ?? null) === value) return map
+  const next = { ...map }
+  if (value === null) delete next[tabId]
+  else next[tabId] = value
+  return next
+}
+
 const TYPING_KEYS = new Set(['Backspace', 'Delete', 'Enter'])
 
 export default function App(): React.JSX.Element {
@@ -94,6 +104,7 @@ export default function App(): React.JSX.Element {
   const [activeId, setActiveId] = useState<TabId | null>(null)
   const [statuses, setStatuses] = useState<Record<TabId, TabStatus | null>>({})
   const [colors, setColors] = useState<Record<TabId, string>>({})
+  const [workNumbers, setWorkNumbers] = useState<Record<TabId, number>>({})
   const [dropTarget, setDropTarget] = useState<'prompt' | 'terminal' | null>(null)
   const [showActivity, setShowActivity] = useState(false)
   const [showPalette, setShowPalette] = useState(false)
@@ -134,11 +145,13 @@ export default function App(): React.JSX.Element {
   const statusesRef = useRef(statuses)
   const tabsRef = useRef(tabs)
   const colorsRef = useRef(colors)
+  const workNumbersRef = useRef(workNumbers)
   useEffect(() => {
     activeIdRef.current = activeId
     statusesRef.current = statuses
     tabsRef.current = tabs
     colorsRef.current = colors
+    workNumbersRef.current = workNumbers
     // exposed for scripted E2E testing (CDP) — harmless at runtime
     ;(window as unknown as Record<string, unknown>).__activeTabId = activeId
   })
@@ -168,22 +181,38 @@ export default function App(): React.JSX.Element {
   // clobber the saved session with an empty/partial tab list
   const restoredRef = useRef(false)
 
-  // A project's colour is stored with the project, so a tab opened there picks
-  // it up — including the moment a default-home tab adopts its session's folder
-  // (which is why this follows cwd rather than tab creation). Read once per
-  // tab+folder; a later /ct-color writes the file, so re-reading agrees with it.
-  const colorReadFor = useRef(new Map<TabId, string>())
+  // A tab's look comes from the project its folder is in. It follows cwd, as a
+  // tab adopts its session's folder after it was made.
+  const lookReadFor = useRef(new Map<TabId, string>())
+  const applyLook = useCallback((tabId: TabId, { color, work }: TabLook): void => {
+    setColors((prev) => withValue(prev, tabId, color))
+    setWorkNumbers((prev) => withValue(prev, tabId, work))
+  }, [])
+  const readLook = useCallback(
+    (tabId: TabId, cwd: string): void => {
+      void window.claudeTerm.tabLook(tabId).then((look) => {
+        // closed, or in another folder by now
+        if (lookReadFor.current.get(tabId) === cwd) applyLook(tabId, look)
+      })
+    },
+    [applyLook]
+  )
   useEffect(() => {
     for (const [tabId, status] of Object.entries(statuses)) {
       const cwd = status?.cwd
-      if (!cwd || colorReadFor.current.get(tabId) === cwd) continue
-      colorReadFor.current.set(tabId, cwd)
-      void window.claudeTerm.projectSettings(tabId).then(({ tabColor }) => {
-        if (tabColor)
-          setColors((prev) => (prev[tabId] === tabColor ? prev : { ...prev, [tabId]: tabColor }))
-      })
+      if (!cwd || lookReadFor.current.get(tabId) === cwd) continue
+      lookReadFor.current.set(tabId, cwd)
+      readLook(tabId, cwd)
     }
-  }, [statuses])
+  }, [statuses, readLook])
+  // a project's colour changed: its other tabs, in every window, follow
+  useEffect(
+    () =>
+      window.claudeTerm.onAppSettings(() => {
+        for (const [tabId, cwd] of lookReadFor.current) readLook(tabId, cwd)
+      }),
+    [readLook]
+  )
 
   // The one place focus actually moves. Every decision comes from focus-policy.
   // without a prompt box, the terminal is where you type
@@ -269,14 +298,14 @@ export default function App(): React.JSX.Element {
         if (!status) return t
         const named = sessionTitle(status)
         if (!named && manualTitles.current.has(t.tabId)) return t
-        const title = named ?? autoTabTitle(status, shellCwds[t.tabId])
+        const title = named ?? autoTabTitle(status, shellCwds[t.tabId], workNumbers[t.tabId])
         if (!title || title === t.title) return t
         changed = true
         return { ...t, title }
       })
       return changed ? next : prev
     })
-  }, [statuses, shellCwds])
+  }, [statuses, shellCwds, workNumbers])
 
   // on tab switch, put focus where it's most useful for the tab we land on
   useEffect(() => {
@@ -441,6 +470,7 @@ export default function App(): React.JSX.Element {
   const restoreSession = useCallback(async (saved: PersistedSession): Promise<void> => {
     const created: TabInfo[] = []
     const colorInit: Record<TabId, string> = {}
+    const workInit: Record<TabId, number> = {}
     const statusInit: Record<TabId, TabStatus | null> = {}
     for (const t of saved.tabs) {
       const resume = t.claudeActive && t.sessionId ? t.sessionId : undefined
@@ -450,7 +480,7 @@ export default function App(): React.JSX.Element {
         t.addedDirs,
         t.removedDirs,
         undefined,
-        { restore: true }
+        { restore: true, work: t.workNumber ? { n: t.workNumber, color: t.color } : undefined }
       )
       if (!tab) continue
       created.push({ ...tab, title: t.title || tab.title })
@@ -460,12 +490,14 @@ export default function App(): React.JSX.Element {
       })
       if (t.manualTitle) manualTitles.current.add(tab.tabId)
       if (t.color) colorInit[tab.tabId] = t.color
+      if (t.workNumber) workInit[tab.tabId] = t.workNumber
       restorePromptHistory(tab.tabId, t.promptHistory)
       restoreDraft(tab.tabId, t.promptDraft)
       statusInit[tab.tabId] = await window.claudeTerm.statusSnapshot(tab.tabId)
     }
     setTabs(created)
     setColors((prev) => ({ ...prev, ...colorInit }))
+    setWorkNumbers((prev) => ({ ...prev, ...workInit }))
     setStatuses((prev) => ({ ...prev, ...statusInit }))
     const active = created[saved.activeIndex] ?? created[0]
     if (active) setActiveId(active.tabId)
@@ -501,6 +533,7 @@ export default function App(): React.JSX.Element {
       title: t.title,
       manualTitle: manualTitles.current.has(t.tabId),
       color: colorsRef.current[t.tabId],
+      workNumber: workNumbersRef.current[t.tabId],
       addedDirs: st?.addedDirs ?? [],
       removedDirs: st?.removedDirs ?? [],
       promptHistory: persistedHistoryFor(t.tabId),
@@ -526,7 +559,7 @@ export default function App(): React.JSX.Element {
     if (!restoredRef.current) return
     const id = setTimeout(() => void window.claudeTerm.saveSession(buildPersisted()), 400)
     return () => clearTimeout(id)
-  }, [tabs, statuses, colors, activeId, buildPersisted])
+  }, [tabs, statuses, colors, workNumbers, activeId, buildPersisted])
 
   // guarantee the final state is written on quit/reload (async save may not run)
   useEffect(() => {
@@ -554,11 +587,9 @@ export default function App(): React.JSX.Element {
       delete rest[tabId]
       return rest
     })
-    setColors((prev) => {
-      const rest = { ...prev }
-      delete rest[tabId]
-      return rest
-    })
+    lookReadFor.current.delete(tabId)
+    setColors((prev) => withValue(prev, tabId, null))
+    setWorkNumbers((prev) => withValue(prev, tabId, null))
     setShellCwds((prev) => {
       const rest = { ...prev }
       delete rest[tabId]
@@ -617,6 +648,7 @@ export default function App(): React.JSX.Element {
   // Tabs arriving from another window: same PTY, same session, rebuilt here.
   const adoptTabs = useCallback((handoffs: TabHandoff[], atX?: number): void => {
     const colorInit: Record<TabId, string> = {}
+    const workInit: Record<TabId, number> = {}
     const statusInit: Record<TabId, TabStatus | null> = {}
     for (const { tab, saved, status, screen, cols, rows } of handoffs) {
       primeTerm(tab.tabId, screen, cols, rows)
@@ -626,6 +658,7 @@ export default function App(): React.JSX.Element {
       })
       if (saved.manualTitle) manualTitles.current.add(tab.tabId)
       if (saved.color) colorInit[tab.tabId] = saved.color
+      if (saved.workNumber) workInit[tab.tabId] = saved.workNumber
       restorePromptHistory(tab.tabId, saved.promptHistory)
       restoreDraft(tab.tabId, saved.promptDraft)
       statusInit[tab.tabId] = status
@@ -638,6 +671,7 @@ export default function App(): React.JSX.Element {
       return [...prev.slice(0, i), ...arriving, ...prev.slice(i)]
     })
     setColors((prev) => ({ ...prev, ...colorInit }))
+    setWorkNumbers((prev) => ({ ...prev, ...workInit }))
     setStatuses((prev) => ({ ...prev, ...statusInit }))
     const last = handoffs[handoffs.length - 1]
     if (last) setActiveId(last.tab.tabId)
@@ -694,18 +728,13 @@ export default function App(): React.JSX.Element {
     void window.claudeTerm.restartTab(tabId)
   }, [])
 
-  // /ct-color <name|#hex|off> from the prompt box tints this tab's accent border,
-  // and the choice stays with the project (see the settings effect below).
-  const setTabColor = useCallback((tabId: TabId, color: string): void => {
-    const off = ['off', 'none', 'clear', 'reset', 'default'].includes(color)
-    setColors((prev) => {
-      const next = { ...prev }
-      if (off) delete next[tabId]
-      else next[tabId] = color
-      return next
-    })
-    void window.claudeTerm.setProjectSettings(tabId, { tabColor: off ? null : color })
-  }, [])
+  // /ct-color <name|#hex|off|reset>: main keeps it, for the project or this tab
+  const setTabColor = useCallback(
+    (tabId: TabId, color: string): void => {
+      void window.claudeTerm.setTabColor(tabId, color).then((look) => applyLook(tabId, look))
+    },
+    [applyLook]
+  )
 
   useEffect(() => window.claudeTerm.onTabColor(setTabColor), [setTabColor])
 

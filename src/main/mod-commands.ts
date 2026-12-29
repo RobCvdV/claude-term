@@ -69,7 +69,8 @@ export interface ModCommandDeps {
 export const MOD_COMMANDS = [
   {
     name: 'ct-color',
-    description: 'Tint this tab (a color name, #rrggbb, or "off")',
+    description:
+      'Tint this tab, or its project everywhere (a color name, #rrggbb, "off" or "reset")',
     hint: '<color>'
   },
   {
@@ -177,7 +178,7 @@ export async function runModCommand(
   const arg = args.trim()
   switch (name) {
     case 'ct-color': {
-      if (!/^\S+$/.test(arg)) return { text: 'Usage: /ct-color <name|#rrggbb|off>' }
+      if (!/^\S+$/.test(arg)) return { text: 'Usage: /ct-color <name|#rrggbb|off|reset>' }
       deps.setColor(tabId, arg.toLowerCase())
       return { text: `Tab color: ${arg.toLowerCase()}` }
     }

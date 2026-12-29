@@ -223,6 +223,11 @@ function Guide(): React.JSX.Element {
           changes; the ticket (else the branch) shows under it. Rename it from the tab&apos;s
           right-click menu or with <code>/rename</code>: your name stays until new work starts.
         </p>
+        <p>
+          A tab has the colour of its project, the same in all its checkouts and worktrees. Other
+          work gets a random colour and is called <b>Work 1</b>, <b>Work 2</b>, … until its session
+          has a name.
+        </p>
       </section>
       <section>
         <h3>One writing session per folder</h3>
@@ -266,15 +271,15 @@ function Guide(): React.JSX.Element {
           <code>⌘.</code> on an underlined word lists fixes and “Add to dictionary”), and completion
           popups for <code>/</code> commands (Claude&apos;s own, your plugins, and app-local ones)
           and <code>@</code> file mentions fed by the project&apos;s git files. App commands run
-          inside the app — <code>/ct-color orange</code> tints the tab, <code>/ct-switch</code>{' '}
-          completes local branches (the session names its new work at the next prompt),{' '}
-          <code>/ct-npm</code> lists the project&apos;s npm scripts (root + one folder deep) — Enter
-          runs one, Tab fills <code>!npm run …</code> to add params — <code>/ct-add-file</code>{' '}
-          completes folders and creates the file you name at the end (
-          <code>/ct-add-file docs/plan.md</code>, any extension or none; folders in the path that
-          don&apos;t exist yet are created once you confirm), opening it in the docs editor.{' '}
-          <code>/ct-edit</code> opens any file there, also outside the project (
-          <code>/ct-edit ~/.zshrc</code>, <code>file:line</code>
+          inside the app — <code>/ct-color orange</code> tints the tab (in a known project: all its
+          tabs, <code>reset</code> goes back to its own colour), <code>/ct-switch</code> completes
+          local branches (the session names its new work at the next prompt), <code>/ct-npm</code>{' '}
+          lists the project&apos;s npm scripts (root + one folder deep) — Enter runs one, Tab fills{' '}
+          <code>!npm run …</code> to add params — <code>/ct-add-file</code> completes folders and
+          creates the file you name at the end (<code>/ct-add-file docs/plan.md</code>, any
+          extension or none; folders in the path that don&apos;t exist yet are created once you
+          confirm), opening it in the docs editor. <code>/ct-edit</code> opens any file there, also
+          outside the project (<code>/ct-edit ~/.zshrc</code>, <code>file:line</code>
           lands on that line); it warns when a file isn&apos;t text, sends a <code>.log</code> to
           Loggy (<code>--editor</code> keeps it here), and leaves files over 20 MB to Loggy. All
           three reach the tab&apos;s added folders too: <code>/ct-switch</code> and{' '}

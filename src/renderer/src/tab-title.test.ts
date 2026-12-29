@@ -21,6 +21,11 @@ describe('autoTabTitle', () => {
   it('keeps the root readable', () => {
     expect(autoTabTitle(status('/', false))).toBe('/')
   })
+
+  it('numbers other work, wherever its shell is', () => {
+    expect(autoTabTitle(status('/Users/me', false), '/Users/me/Dev/app', 3)).toBe('Work 3')
+    expect(autoTabTitle(status('/Users/me/Dev/app', true), '/Users/me', 3)).toBe('Work 3')
+  })
 })
 
 describe('cwdFromOsc7', () => {

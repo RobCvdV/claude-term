@@ -128,7 +128,8 @@ export const APP_COMMANDS: AppCommand[] = [
   },
   {
     name: 'ct-color',
-    description: 'Tint this tab (a color name, #rrggbb, or "off")',
+    description:
+      'Tint this tab, or its project everywhere (a color name, #rrggbb, "off" or "reset")',
     hint: '<color>',
     validate: (arg) => /^\S+$/.test(arg),
     run: ({ arg, setColor }) => {

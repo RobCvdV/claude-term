@@ -3,7 +3,7 @@ import { homedir } from 'os'
 import { basename, dirname, isAbsolute, join, resolve } from 'path'
 
 /** The main checkout's root when `cwd` is in a linked worktree, else its own; null outside git. */
-function mainCheckout(cwd: string): string | null {
+export function mainCheckout(cwd: string): string | null {
   for (let dir = cwd; ; dir = dirname(dir)) {
     const git = join(dir, '.git')
     if (existsSync(git)) {

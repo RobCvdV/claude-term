@@ -469,7 +469,7 @@ export interface ChangedFile {
  * file is only as full as the user has bothered to make it.
  */
 export interface ProjectSettings {
-  /** accent colour of a tab opened in this project (`/ct-color` writes it here) */
+  /** accent colour of a tab opened here, when it is no project with its own (see project-colors.ts) */
   tabColor?: string
   /** Jira labels of this folder's to-do list, instead of the built-in ones */
   jiraLabels?: string[]
@@ -698,6 +698,8 @@ export interface PersistedTab {
   /** the user renamed this tab, so don't name it after its folder */
   manualTitle: boolean
   color?: string
+  /** its number, for a tab with the temporary name "Work N" */
+  workNumber?: number
   /** the claude session id to --resume, if one was running when we last saved */
   sessionId: string | null
   claudeActive: boolean
@@ -828,6 +830,8 @@ export interface AppSettings {
   promptBox: boolean
   /** repo name → command run in a new worktree's tab before claude, e.g. `npm ci` */
   worktreeSetup: Record<string, string>
+  /** repo name → tab colour (or `off`), on top of the built-in ones; `/ct-color` writes it */
+  projectColors: Record<string, string>
 }
 
 /** Which services the app can reach — tokens come from the login shell, Jira's
