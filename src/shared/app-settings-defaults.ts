@@ -19,6 +19,7 @@ export const SETTINGS_DEFAULTS: AppSettings = {
     prApproved: true,
     prChanges: true,
     prComments: true,
+    prMerged: true,
     ciFailed: true,
     ciFixed: true,
     e2eFailed: true,

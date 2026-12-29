@@ -1,4 +1,4 @@
-import type { BranchPr, PrInfo, PrReview, ReviewItem } from '../shared/types'
+import type { BranchPr, MergedPr, PrInfo, PrReview, ReviewItem } from '../shared/types'
 
 // Pure mapping from the gh CLI / Bitbucket API shapes to PrInfo — kept free of
 // electron imports so it's unit-testable (pr-list.ts owns the I/O).
@@ -112,6 +112,29 @@ export function githubBranchPr(json: string): BranchPr | null {
   })
 }
 
+/** `gh pr list --state merged --json number,url,headRefOid,mergedAt,mergedBy,baseRefName`. */
+export function githubMergedPr(json: string): MergedPr | null {
+  const row = (
+    JSON.parse(json) as {
+      number?: number
+      url?: string
+      headRefOid?: string
+      mergedAt?: string
+      mergedBy?: { login?: string; name?: string } | null
+      baseRefName?: string
+    }[]
+  )[0]
+  if (row?.number == null || !row.url) return null
+  return {
+    number: row.number,
+    url: row.url,
+    head: row.headRefOid ?? null,
+    by: row.mergedBy?.name || row.mergedBy?.login || null,
+    at: row.mergedAt ?? null,
+    into: row.baseRefName ?? null
+  }
+}
+
 /** A GitHub PR's review state, from either the CLI or the GraphQL shape.
  *  reviewDecision is empty on repos without required reviews — then the
  *  latest review per reviewer decides. */
@@ -154,6 +177,34 @@ interface BbBranchPr {
   links?: { html?: { href?: string } }
   participants?: { approved?: boolean; state?: string | null }[]
   source?: { commit?: { hash?: string } }
+  destination?: { branch?: { name?: string } }
+  closed_by?: { display_name?: string } | null
+  updated_on?: string
+}
+
+/** The fields `bitbucketMerged` reads. */
+export const BB_MERGED_FIELDS = [
+  'values.id',
+  'values.links.html.href',
+  'values.source.commit.hash',
+  'values.destination.branch.name',
+  'values.closed_by.display_name',
+  'values.updated_on'
+]
+
+/** A row of a Bitbucket listing known to be merged. */
+export function bitbucketMerged(row: unknown): MergedPr | null {
+  const r = row as BbBranchPr | undefined
+  const url = r?.links?.html?.href
+  if (r?.id == null || !url) return null
+  return {
+    number: r.id,
+    url,
+    head: r.source?.commit?.hash ?? null,
+    by: r.closed_by?.display_name ?? null,
+    at: r.updated_on ?? null,
+    into: r.destination?.branch?.name ?? null
+  }
 }
 
 /** Bitbucket pullrequests listing filtered on the source branch, with
@@ -233,14 +284,10 @@ export function mapGithubReviews(json: string): ReviewItem[] {
  *  open → its review state, merged → merged, declined or none → nothing. */
 export function bitbucketBranchState(body: unknown): {
   pr: BranchPr | null
-  merged: { number: number; url: string; head: string | null } | null
+  merged: MergedPr | null
 } {
   const row = ((body as { values?: BbBranchPr[] }).values ?? [])[0]
-  const url = row?.links?.html?.href
-  if (!row || !url || row.id == null) return { pr: null, merged: null }
-  if (row.state === 'MERGED') {
-    return { pr: null, merged: { number: row.id, url, head: row.source?.commit?.hash ?? null } }
-  }
-  if (row.state === 'OPEN') return { pr: bitbucketBranchPr({ values: [row] }), merged: null }
+  if (row?.state === 'MERGED') return { pr: null, merged: bitbucketMerged(row) }
+  if (row?.state === 'OPEN') return { pr: bitbucketBranchPr({ values: [row] }), merged: null }
   return { pr: null, merged: null }
 }

@@ -156,3 +156,51 @@ describe('e2e groups', () => {
     expect(events).toEqual([])
   })
 })
+
+describe('a merged PR', () => {
+  const open = git({ pr: pr({ number: 203 }) })
+  const merged = git({ mergedPr: { number: 203, url: 'u', into: 'develop' } })
+
+  it('is reported once, also while another tab still shows it open', () => {
+    const { watch, events } = watcher()
+    watch.observe(tab(open))
+    watch.observe(tab(open, null, 't2'))
+    watch.observe(tab(merged))
+    watch.observe(tab(open, null, 't2'))
+    watch.observe(tab(merged, null, 't2'))
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      kind: 'prMerged',
+      title: 'PR #203 merged into develop',
+      merged: { number: 203 }
+    })
+  })
+
+  it('is noticed when a look in between found no PR at all', () => {
+    const { watch, events } = watcher()
+    for (const g of [open, git(), merged]) watch.observe(tab(g))
+    expect(kinds(events)).toEqual(['prMerged'])
+  })
+
+  it('is old news when it was merged before the first look', () => {
+    const { watch, events } = watcher()
+    watch.observe(tab(merged))
+    expect(events).toEqual([])
+  })
+
+  it('is noticed after a restart when it was open before it', () => {
+    const events: WorkEvent[] = []
+    const seen = new Map<string, number>()
+    const start = (): WorkWatch =>
+      new WorkWatch(
+        (e) => events.push(e),
+        () => 20,
+        () => false,
+        seen
+      )
+    start().observe(tab(open))
+    start().observe(tab(merged))
+    start().observe(tab(merged))
+    expect(kinds(events)).toEqual(['prMerged'])
+  })
+})

@@ -1,10 +1,22 @@
 import { execFile } from 'child_process'
-import type { BranchPr } from '../shared/types'
+import type { BranchPr, MergedPr } from '../shared/types'
 import type { RepoRef } from '../shared/repo-links'
 import { isTrunkBranch } from '../shared/repo-links'
 import { bitbucketGet } from './bitbucket-api'
-import { forBranch, mergedBitbucketPrs, openBitbucketPrs } from './bitbucket-prs'
-import { bitbucketBranchPr, bitbucketBranchState, githubBranchPr } from './pr-data'
+import {
+  forBranch,
+  forgetMergedBitbucketPrs,
+  mergedBitbucketPrs,
+  openBitbucketPrs
+} from './bitbucket-prs'
+import {
+  BB_MERGED_FIELDS,
+  bitbucketBranchPr,
+  bitbucketBranchState,
+  bitbucketMerged,
+  githubBranchPr,
+  githubMergedPr
+} from './pr-data'
 import { loginShellEnv } from './shell-env'
 
 /** How long a resolved answer (PR or "no PR") stays good. */
@@ -12,13 +24,6 @@ const TTL_MS = 120_000
 /** Hold after a failed lookup (the last answer stays up meanwhile) — short,
  *  since most failures are a dropped connection, not a missing token. */
 const TTL_ERROR_MS = 90_000
-
-export interface MergedPr {
-  number: number
-  url: string
-  /** the commit it merged, to tell whether the branch moved on after it */
-  head: string | null
-}
 
 interface Entry {
   pr: BranchPr | null
@@ -87,7 +92,7 @@ async function refresh(key: string, cwd: string, repo: RepoRef, branch: string):
         if (!pr) merged = await githubMerged(cwd, branch)
       })
     } else {
-      ;({ pr, merged } = await bitbucketBranch(repo, branch))
+      ;({ pr, merged } = await bitbucketBranch(repo, branch, !!prev?.pr))
     }
   } catch {
     ok = false
@@ -135,31 +140,43 @@ async function githubPr(cwd: string, branch: string): Promise<BranchPr | null> {
  */
 async function bitbucketBranch(
   repo: RepoRef,
-  branch: string
+  branch: string,
+  wasOpen: boolean
 ): Promise<{ pr: BranchPr | null; merged: MergedPr | null }> {
   const open = await openBitbucketPrs(repo)
   const pr = bitbucketBranchPr(forBranch(open, branch))
   if (pr) return { pr, merged: null }
-  const mergedListing = await mergedBitbucketPrs(repo)
-  const rows = forBranch(mergedListing, branch).values as {
-    id?: number
-    links?: { html?: { href?: string } }
-    source?: { commit?: { hash?: string } }
-  }[]
-  const url = rows[0]?.links?.html?.href
-  if (rows[0]?.id != null && url) {
-    const head = rows[0].source?.commit?.hash ?? null
-    return { pr: null, merged: { number: rows[0].id, url, head } }
+  // gone from the open list: the merged listing may be too old to have it
+  if (wasOpen) {
+    const now = await askBranch(repo, branch)
+    if (now.merged) forgetMergedBitbucketPrs(repo)
+    return now
   }
+  const mergedListing = await mergedBitbucketPrs(repo)
+  const merged = bitbucketMerged(forBranch(mergedListing, branch).values[0])
+  if (merged) return { pr: null, merged }
   if (!open.truncated && !mergedListing.truncated) return { pr: null, merged: null }
+  return askBranch(repo, branch)
+}
+
+/** The branch's newest PR as Bitbucket has it now. */
+async function askBranch(
+  repo: RepoRef,
+  branch: string
+): Promise<{ pr: BranchPr | null; merged: MergedPr | null }> {
   const params = new URLSearchParams({
     q: `source.branch.name="${branch}"`,
     sort: '-updated_on',
     pagelen: '1',
-    fields:
-      'values.id,values.state,values.title,values.draft,values.comment_count,' +
-      'values.links.html.href,values.participants.approved,values.participants.state,' +
-      'values.source.commit.hash'
+    fields: [
+      ...BB_MERGED_FIELDS,
+      'values.state',
+      'values.title',
+      'values.draft',
+      'values.comment_count',
+      'values.participants.approved',
+      'values.participants.state'
+    ].join(',')
   })
   return bitbucketBranchState(
     await bitbucketGet(`/repositories/${repo.owner}/${repo.repo}/pullrequests`, params)
@@ -181,15 +198,12 @@ async function githubMerged(cwd: string, branch: string): Promise<MergedPr | nul
         '--limit',
         '1',
         '--json',
-        'number,url,headRefOid'
+        'number,url,headRefOid,mergedAt,mergedBy,baseRefName'
       ],
       { cwd, env, timeout: 10_000, encoding: 'utf8' },
       (err, stdout) => resolve(err ? null : stdout)
     )
   })
   if (out === null) throw new Error('gh pr list failed')
-  const row = (JSON.parse(out) as { number?: number; url?: string; headRefOid?: string }[])[0]
-  return row?.number != null && row.url
-    ? { number: row.number, url: row.url, head: row.headRefOid ?? null }
-    : null
+  return githubMergedPr(out)
 }

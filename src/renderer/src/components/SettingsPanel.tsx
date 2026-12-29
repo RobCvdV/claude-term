@@ -16,6 +16,7 @@ const EVENTS: { key: NotifyEvent; label: string; hint?: string }[] = [
   { key: 'prChanges', label: 'Changes requested on a PR' },
   { key: 'prComments', label: 'New PR comments', hint: 'your own replies count too' },
   { key: 'readyToMerge', label: 'PR ready to merge', hint: 'approved, green, nothing unpushed' },
+  { key: 'prMerged', label: 'PR merged' },
   { key: 'reviewRequested', label: 'A PR asks for your review' },
   { key: 'ciFailed', label: 'Build failed' },
   { key: 'ciFixed', label: 'Build green again after a failure' },

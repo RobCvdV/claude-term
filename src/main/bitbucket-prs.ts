@@ -1,5 +1,6 @@
 import type { RepoRef } from '../shared/repo-links'
 import { bitbucketGet } from './bitbucket-api'
+import { BB_MERGED_FIELDS } from './pr-data'
 
 /**
  * One open-PR listing per Bitbucket repo, shared by the PR dropdown, the
@@ -69,8 +70,7 @@ export function mergedBitbucketPrs(repo: RepoRef): Promise<BbListing> {
         state: 'MERGED',
         sort: '-updated_on',
         pagelen: String(PAGE),
-        fields:
-          'next,values.id,values.links.html.href,values.source.branch.name,values.source.commit.hash'
+        fields: ['next', 'values.source.branch.name', ...BB_MERGED_FIELDS].join(',')
       })
     )
   )
@@ -115,6 +115,11 @@ async function cached(
 /** Drop a repo's open listing, e.g. after a merge from the app. */
 export function forgetBitbucketPrs(repo: RepoRef): void {
   open.delete(`${repo.owner}/${repo.repo}`)
+}
+
+/** Drop a repo's merged listing: a PR was merged since. */
+export function forgetMergedBitbucketPrs(repo: RepoRef): void {
+  merged.delete(`${repo.owner}/${repo.repo}`)
 }
 
 /** The listing's rows whose source branch is `branch`, as a listing body. */
