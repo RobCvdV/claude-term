@@ -469,8 +469,8 @@ npm run build:mac    # packaged app via electron-builder (also build:win, build:
 
 - `scripts/dev-instance.sh` and `scripts/cdp.mjs` start an isolated dev instance and drive it
   over CDP — used to check UI changes in a real build.
-- Every push to `main` builds and publishes a release. The version comes from the commit
-  messages: `fix:` → patch, `feat:` → minor, `BREAKING CHANGE` → major.
+- `scripts/release-local.sh` builds and publishes a release of `main` from this Mac, signed and
+  notarized; `--build-only` publishes nothing. The version comes from the commit messages: `fix:` → patch, `feat:` → minor, `BREAKING CHANGE` → major.
 
 ## Where things are stored
 

@@ -1,12 +1,12 @@
 ---
 name: ship
-description: Ship claude-term changes — run the same checks CI runs, commit with a conventional message, push, open a GitHub PR with a test plan, wait for the quality check, merge, and watch the automatic release on main until it reports the new version. Use when the user says commit/push/PR/merge/release ("merge and release", "ship it").
+description: Ship claude-term changes — run the same checks CI runs, commit with a conventional message, push, open a GitHub PR with a test plan, wait for the quality check, merge, and build and publish the release from this Mac. Use when the user says commit/push/PR/merge/release ("merge and release", "ship it").
 ---
 
 # Ship a change
 
-Every push to `main` builds and publishes a release (`.github/workflows/release.yml`);
-the version is computed from commit messages: `feat:` → minor, `fix:` → patch,
+A merge to `main` releases nothing: `scripts/release-local.sh` builds and publishes from
+this Mac. The version is computed from commit messages: `feat:` → minor, `fix:` → patch,
 `BREAKING CHANGE` → major. So the commit type _is_ the version decision.
 
 ## Steps
@@ -27,14 +27,14 @@ the version is computed from commit messages: `feat:` → minor, `fix:` → patc
    every check passed; anything else, read `gh run view <id> --log-failed`
    and fix first. Never merge on output you didn't see. Then
    `gh pr merge <n> --merge --delete-branch` (merge commits, not squash).
-7. **Release**: watch the run on main in the background
-   (`gh run watch <id> --exit-status`), then `gh release list --limit 1` and
-   report the version.
+7. **Release** when the user wants one: `scripts/release-local.sh` in the background
+   (`--dry-run` first shows the version), then `gh release list --limit 1` and
+   report the version. Never start the GitHub workflow for it unless asked.
 8. **Clean up**: `git checkout main && git pull`, delete the merged local branch.
 
 ## Several changes, one release
 
-Each merge to main is its own release. To ship two branches as one: merge the
+Merge as many PRs as you like before releasing. To ship two branches in one PR: merge the
 second branch into the first locally (`git merge --no-edit <other>`), rerun the
 checks, push, and open one PR describing both.
 
