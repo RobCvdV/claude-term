@@ -239,9 +239,14 @@ export interface AppServices {
   /** Before an update's restart: move working sessions to the background.
    *  Resolves whether the restart may go on. */
   handOver: (confirm: HandoverDeps['confirm']) => Promise<boolean>
+  /** End the tab's session if claude-term moved it to the background: it is still the tab's own. */
+  stopMoved: (tabId: TabId) => void
   /** Drop the wake lock — called on the way out. */
   releaseSleepBlocker: () => void
 }
+
+/** An idle session's mod asks for its note by itself, usually within a second. */
+const NOTE_WAIT_MS = 12_000
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -322,7 +327,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     event.state === 'prompt' &&
     status.snapshot(tabId)?.activity === 'idle' &&
     typeof event.session_id === 'string'
-      ? notes.take(event.session_id)
+      ? notes.takeIdle(event.session_id)
       : null
   const findSessions = (query: string): SessionMatch[] => {
     const live = new Map(
@@ -557,6 +562,8 @@ export function createServices(windows: TerminalWindows): AppServices {
     } else if (event.kind === 'session.end') send('tab:uiKeys', tabId, null)
     else if (event.kind === 'turn.start') status.markTurn(tabId, true)
     else if (event.kind === 'turn.complete') status.markTurn(tabId, false)
+    else if (event.kind === 'command.end' && /^(exit|quit)$/.test(String(event.command)))
+      stopMoved(tabId)
     else if (event.kind === 'spinner')
       status.markSpinner(tabId, String(event.word ?? ''), String(event.mode ?? ''))
     else if (event.kind === 'tool.start')
@@ -663,6 +670,12 @@ export function createServices(windows: TerminalWindows): AppServices {
     })
   }
 
+  const stopMoved = (tabId: TabId): void => {
+    const job = status.jobOf(tabId)
+    const id = status.snapshot(tabId)?.sessionId
+    if (job && id && sessionIndex.get(id)?.moved) void stopBackgroundAgent(job)
+  }
+
   const moveSession = async (tab: WorkingTab): Promise<MoveResult> => {
     const { tabId } = tab
     // a prompt held for a phone goes back to the terminal, and moves along from there
@@ -707,7 +720,10 @@ export function createServices(windows: TerminalWindows): AppServices {
         move: moveSession,
         reattach: (tabId, jobId) => {
           const id = status.snapshot(tabId)?.sessionId
-          if (id) status.markAttached(tabId, id, jobId)
+          if (id) {
+            status.markClaudeActive(tabId, id)
+            status.markAttached(tabId, id, jobId)
+          }
           void ptys.attachInPlace(tabId, jobId)
         },
         notes,
@@ -728,6 +744,7 @@ export function createServices(windows: TerminalWindows): AppServices {
 
   return {
     handOver,
+    stopMoved,
     notes,
     desktop,
     sessionClock,
@@ -903,7 +920,15 @@ export function registerIpc(
           if (revive.mode !== 'shell') status.markClaudeActive(tabId, resume)
           // an attached agent's own feed POSTs to the endpoint of the app run
           // that launched it — synthesize activity until a real feed shows up
-          if (revive.mode === 'attach') status.markAttached(tabId, resume as string, revive.jobId)
+          if (revive.mode === 'attach') {
+            status.markAttached(tabId, resume as string, revive.jobId)
+            // a working session hears it through its hooks
+            setTimeout(() => {
+              if (status.snapshot(tabId)?.activity !== 'idle' || !status.isAttached(tabId)) return
+              const note = services.notes.take(resume)
+              if (note) services.queue.submit(tabId, note)
+            }, NOTE_WAIT_MS)
+          }
         }
         if (opts?.restore && revive.mode !== 'shell') {
           // seeded now so a quit before its turn still saves the session id
@@ -998,14 +1023,8 @@ export function registerIpc(
       return askClose(win, look, confirm)
     }
   )
-  // a session claude-term moved to the background is still its tab's own
-  const stopMoved = (tabId: TabId): void => {
-    const job = status.jobOf(tabId)
-    const id = status.snapshot(tabId)?.sessionId
-    if (job && id && services.sessionIndex.get(id)?.moved) void stopBackgroundAgent(job)
-  }
   ipcMain.handle('tab:close', async (_e, tabId: TabId, remove?: boolean) => {
-    stopMoved(tabId)
+    services.stopMoved(tabId)
     const cwd = status.snapshot(tabId)?.cwd
     const root = remove && cwd ? worktreeOf(cwd) : null
     // claimed before the tab is gone: new work must not start in it meanwhile
@@ -1911,7 +1930,7 @@ export function registerIpc(
     loadSession,
     writeSession,
     disposeTabs: async (tabIds) => {
-      tabIds.forEach(stopMoved)
+      tabIds.forEach(services.stopMoved)
       await disposeAll(tabIds, tabResources)
     },
     resendStatus: (tabId) => {

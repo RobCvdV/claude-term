@@ -113,7 +113,8 @@ export class SessionNaming {
   display(tabId: TabId): string | null {
     const t = this.tabs.get(tabId)
     if (!t?.sessionId) return null
-    const name = t.wanted ?? this.deps.index.get(t.sessionId)?.name ?? t.live
+    const rec = this.deps.index.get(t.sessionId)
+    const name = t.wanted ?? rec?.name ?? t.live ?? rec?.title
     return name ? withoutSuffix(name) : null
   }
 
@@ -137,13 +138,14 @@ export class SessionNaming {
       // a /clear hands its name over in the SessionStart reply; anything else starts afresh
       t.sessionId = status.sessionId
       t.live = null
+      t.wanted ??= this.deps.index.get(status.sessionId)?.wanted ?? null
     }
     let rec = this.record(status.sessionId)
     const live = status.payload?.session_name ? withoutSuffix(status.payload.session_name) : null
     if (live !== t.live) {
       t.live = live
       if (live && t.wanted && live === withoutSuffix(t.wanted)) {
-        rec = { ...withName(rec, live), lastSet: live }
+        rec = { ...withName(rec, live), lastSet: live, wanted: undefined }
         t.wanted = null
       } else if (live && rec.name && live !== withoutSuffix(rec.name) && live !== rec.lastSet) {
         // with a custom name known, the statusline only shows another custom one: set elsewhere
@@ -208,7 +210,7 @@ export class SessionNaming {
     const out: Record<string, unknown> = { hookEventName: 'UserPromptSubmit' }
     if (t.wanted) {
       out.sessionTitle = t.wanted
-      rec = { ...withName(rec, t.wanted), lastSet: t.wanted }
+      rec = { ...withName(rec, t.wanted), lastSet: t.wanted, wanted: undefined }
       t.wanted = null
     }
     // a task notification, wakeup or peer message is no new work: keep the ask for a real prompt
@@ -258,7 +260,7 @@ export class SessionNaming {
     if (rec.manual) {
       return `Kept "${rec.name ?? name}": the developer chose this name.`
     }
-    this.want(tabId, t, name)
+    this.want(tabId, t, id, name)
     return `Named "${name}".`
   }
 
@@ -266,8 +268,7 @@ export class SessionNaming {
   sessionMoved(tabId: TabId, from: string, to: string): void {
     const t = this.tab(tabId)
     this.deps.index.carryOver(from, to, this.now())
-    // not handed to Claude Code yet, and the restart forgets `wanted`
-    if (t.wanted) this.deps.index.put(withName(this.record(to), t.wanted))
+    if (t.live) this.deps.index.put({ ...this.record(to), title: t.live })
     t.sessionId = to
     t.live = null
   }
@@ -279,13 +280,14 @@ export class SessionNaming {
     if (!name || !t.sessionId) return false
     const rec = this.record(t.sessionId)
     this.deps.index.put({ ...rec, manual: true })
-    this.want(tabId, t, name)
+    this.want(tabId, t, t.sessionId, name)
     return true
   }
 
-  private want(tabId: TabId, t: TabNaming, name: string): void {
+  private want(tabId: TabId, t: TabNaming, sessionId: string, name: string): void {
     const before = this.display(tabId)
     t.wanted = name
+    this.deps.index.put({ ...this.record(sessionId), wanted: name })
     t.ask = null
     if (before !== this.display(tabId)) this.deps.changed(tabId)
   }

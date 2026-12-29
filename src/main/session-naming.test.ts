@@ -43,6 +43,27 @@ function setup(): {
 }
 
 describe('SessionNaming', () => {
+  it('a moved session without a name keeps the title it had', () => {
+    const { naming, index, status, observe } = setup()
+    observe({ payload: { session_name: 'Ready signal' } as TabStatus['payload'] })
+    naming.sessionMoved('t1', 's1', 's2')
+    const next = new SessionNaming({ index, now: () => 1_000_000, changed: () => {} })
+    next.observe({ ...status, sessionId: 's2', payload: null } as TabStatus)
+    expect(next.display('t1')).toBe('Ready signal')
+  })
+
+  it('a name Claude Code did not get yet survives a restart of claude-term', () => {
+    const { naming, index, status, observe } = setup()
+    observe()
+    naming.fromSession('t1', 's1', 'Planning race')
+    const next = new SessionNaming({ index, now: () => 1_000_000, changed: () => {} })
+    next.observe({ ...status, payload: { session_name: 'made-up-by-claude' } } as TabStatus)
+    expect(next.display('t1')).toBe('Planning race')
+    const reply = next.hookReply(status, { hook_event_name: 'UserPromptSubmit', session_id: 's1' })
+    expect(reply?.hookSpecificOutput).toMatchObject({ sessionTitle: 'Planning race' })
+    expect(index.get('s1')).toMatchObject({ name: 'Planning race', wanted: undefined })
+  })
+
   it('keeps the name when the session moves to the background', () => {
     const { naming, index, status, observe } = setup()
     observe()
@@ -52,7 +73,7 @@ describe('SessionNaming', () => {
     observe()
     expect(naming.display('t1')).toBe('Planning race')
     expect(index.get('s1')).toBeNull()
-    expect(index.get('s2')).toMatchObject({ name: 'Planning race', moved: true })
+    expect(index.get('s2')).toMatchObject({ manual: true, moved: true })
   })
 
   it('asks a new session to name its work at its first prompt', () => {

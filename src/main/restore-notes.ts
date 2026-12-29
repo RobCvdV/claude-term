@@ -53,8 +53,9 @@ export function restoreNote(c: CutOff, now: number): string | null {
   if (stopped.length > 0) {
     parts.push(
       `This was stopped at ${clock(now)}:\n${stopped.join('\n')}`,
-      'Start again what is still needed. A wait for a set time gets only the time that was left; ' +
-        'a wait for a fixed moment or for an event can start again as it was.'
+      'Start these again now, before anything else; leave out only what already runs again or is ' +
+        'no longer needed. A wait for a set time gets only the time that was left; a wait for a ' +
+        'fixed moment or for an event starts again as it was.'
     )
   }
   if (c.how === 'resumed' && c.busy) {
@@ -71,9 +72,24 @@ export function restoreNote(c: CutOff, now: number): string | null {
 /** a note this old says nothing about what a session is doing now */
 const MAX_AGE_MS = 24 * 3_600_000
 
+const NOT_STARTED =
+  'You did not start the monitors below again. Start them now, or say in one line why they are ' +
+  'not needed any more.'
+
+interface Waiting {
+  note: string
+  at: number
+  /** monitors the session has not started again yet */
+  monitors: number
+  /** it works on: a prompt would wait until its turn is over */
+  busy: boolean
+  /** it read the note with a tool result, which it may have passed over */
+  told?: boolean
+}
+
 /** Notes waiting for their session, by session id; kept in a file over the restart. */
 export class RestoreNotes {
-  private notes: Record<string, { note: string; at: number }> = {}
+  private notes: Record<string, Waiting> = {}
 
   constructor(
     private readonly file: () => string,
@@ -92,8 +108,8 @@ export class RestoreNotes {
     }
   }
 
-  add(sessionId: string, note: string): void {
-    this.notes[sessionId] = { note, at: this.now() }
+  add(sessionId: string, note: string, monitors = 0, busy = true): void {
+    this.notes[sessionId] = { note, at: this.now(), monitors, busy }
     this.save()
   }
 
@@ -106,12 +122,32 @@ export class RestoreNotes {
     return n.note
   }
 
-  /** A working session reads its note with its next tool result. */
+  /** The note of a session that waits for a prompt, once. */
+  takeIdle(sessionId: string): string | null {
+    return this.notes[sessionId]?.busy ? null : this.take(sessionId)
+  }
+
+  /**
+   * A working session reads its note with its next tool result. Monitors it has
+   * not started again when it wants to stop are asked for once more.
+   */
   hookReply(evt: HookEvent): Record<string, unknown> | null {
-    if (evt.hook_event_name !== 'PostToolUse' || evt.agent_id) return null
-    const note = this.take(evt.session_id)
-    if (!note) return null
-    return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: note } }
+    const n = evt.session_id && !evt.agent_id ? this.notes[evt.session_id] : undefined
+    if (!n) return null
+    if (evt.hook_event_name === 'Stop') {
+      const note = this.take(evt.session_id)
+      return { decision: 'block', reason: n.told ? `${NOT_STARTED}\n\n${note}` : note }
+    }
+    if (evt.hook_event_name !== 'PostToolUse') return null
+    if (evt.tool_name === 'Monitor' && --n.monitors <= 0) {
+      this.take(evt.session_id)
+      return null
+    }
+    if (n.told) return null
+    n.told = true
+    if (n.monitors <= 0) this.take(evt.session_id)
+    else this.save()
+    return { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: n.note } }
   }
 
   private save(): void {

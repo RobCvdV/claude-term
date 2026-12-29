@@ -208,7 +208,9 @@ function Guide(): React.JSX.Element {
           history are persisted; on the next launch every tab is recreated and its Claude session
           resumed — even sessions that kept running as background agents are re-attached rather than
           restarted. A session revives in its own home folder, so conversations never get dragged
-          into the wrong project. <code>/ct-awake 19:00</code> keeps the Mac from sleeping until
+          into the wrong project. During an update, sessions that are working go on in the
+          background and start their monitors again; one that waits for your answer can&apos;t, and
+          you can restart later. <code>/ct-awake 19:00</code> keeps the Mac from sleeping until
           then, also across a restart (the display still may, and closing the lid still sleeps). The
           little clock in the status bar shows until when; click it to pick another time, let the
           Mac sleep, or set times each day that keep it awake whenever claude-term runs then.

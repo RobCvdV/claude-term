@@ -22,6 +22,13 @@ describe('attachedActivity', () => {
     )
   })
 
+  it('goes by what the daemon says of the turn, not by the transcript', () => {
+    const quiet = { transcriptMtime: NOW - 60_000, jobState: 'working', now: NOW }
+    expect(attachedActivity({ ...quiet, tempo: 'active' })).toBe('busy')
+    const fresh = { transcriptMtime: NOW - 1_000, jobState: 'working', now: NOW }
+    expect(attachedActivity({ ...fresh, tempo: 'idle' })).toBe('idle')
+  })
+
   it('is idle with no transcript and no job state', () => {
     expect(attachedActivity({ transcriptMtime: null, jobState: null, now: NOW })).toBe('idle')
   })

@@ -31,7 +31,7 @@ import {
 } from './running-work'
 import { attachedActivity } from './attached-activity'
 import { transcriptPathFor } from './session-home'
-import { readJobState } from './agents'
+import { readJob } from './agents'
 import type { MonitorRun } from './restore-notes'
 import type { MoveState } from './session-move'
 import { extraFolders } from './worktree-set'
@@ -271,6 +271,7 @@ export class StatusServer {
         } catch {
           /* same as handleHook */
         }
+        if (evt.hook_event_name === 'Stop' && answer?.decision === 'block') this.goesOn(target)
         if (!answer) {
           reply()
         } else if (!res.writableEnded) {
@@ -354,6 +355,8 @@ export class StatusServer {
    *  (transcript writes → busy, daemon `blocked` → needs-attention) until a
    *  real hook or statusline proves a live feed reaches us. */
   markAttached(tabId: TabId, sessionId: string, jobId: string | null): void {
+    const tab = this.tabs.get(tabId)
+    if (tab) tab.left = false
     this.attached.set(tabId, {
       sessionId,
       jobId,
@@ -458,9 +461,11 @@ export class StatusServer {
           feed.transcriptPath = null
         }
       }
+      const job = feed.jobId ? readJob(feed.jobId) : null
       const next = attachedActivity({
         transcriptMtime: mtime,
-        jobState: feed.jobId ? readJobState(feed.jobId) : null,
+        jobState: job?.state ?? null,
+        tempo: job?.tempo,
         now: Date.now()
       })
       const prev = tab.status.activity
@@ -730,6 +735,15 @@ export class StatusServer {
     )
   }
 
+  /** A Stop hook's answer keeps the turn going. */
+  private goesOn(tabId: TabId): void {
+    const tab = this.tabs.get(tabId)
+    if (!tab || this.frozen) return
+    tab.status.activity = 'busy'
+    tab.status.busySince = Date.now()
+    this.onUpdate(tab.status)
+  }
+
   /** The spinner changed its word or what the turn is doing. */
   markSpinner(tabId: TabId, word: string, mode: string): void {
     const tab = this.tabs.get(tabId)
@@ -930,6 +944,7 @@ export class StatusServer {
     // SessionEnd arrives for every tab while we're quitting; honoring it would
     // erase the very state we're about to persist (see freeze).
     if (!tab || this.frozen) return
+    if (evt.hook_event_name === 'SessionStart') tab.left = false
     if (tab.left && evt.session_id && evt.session_id === tab.status.sessionId) return
     this.markFeedLive(tabId)
     if (evt.session_id) this.seenSessions.add(evt.session_id)

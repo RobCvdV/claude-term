@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import type { HookEvent } from '../shared/types'
 import { restoreNote, RestoreNotes, type MonitorRun } from './restore-notes'
 
 const at = (h: number, m: number): number => new Date(2026, 11, 29, h, m).getTime()
@@ -75,10 +76,54 @@ describe('RestoreNotes', () => {
     notes.add('s1', 'hello')
     const evt = { hook_event_name: 'PostToolUse', session_id: 's1' }
     expect(notes.hookReply({ ...evt, agent_id: 'a1' })).toBeNull()
-    expect(notes.hookReply({ ...evt, hook_event_name: 'Stop' })).toBeNull()
+    expect(notes.hookReply({ ...evt, hook_event_name: 'PreToolUse' })).toBeNull()
     expect(notes.hookReply(evt)).toEqual({
       hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'hello' }
     })
     expect(notes.hookReply(evt)).toBeNull()
+  })
+
+  const evt = (hook_event_name: string, tool_name?: string): HookEvent => ({
+    hook_event_name,
+    session_id: 's1',
+    tool_name
+  })
+
+  it('asks once more for a monitor the session did not start again', () => {
+    const f = file()
+    const notes = new RestoreNotes(() => f)
+    notes.add('s1', 'hello', 1)
+    expect(notes.hookReply(evt('PostToolUse', 'Bash'))).not.toBeNull()
+    expect(notes.hookReply(evt('PostToolUse', 'Bash'))).toBeNull()
+    const again = notes.hookReply(evt('Stop'))
+    expect(again?.decision).toBe('block')
+    expect(again?.reason).toMatch(/did not start.*hello/s)
+    expect(notes.hookReply(evt('Stop'))).toBeNull()
+  })
+
+  it('leaves a session alone that started all of them again', () => {
+    const f = file()
+    const notes = new RestoreNotes(() => f)
+    notes.add('s1', 'hello', 2)
+    notes.hookReply(evt('PostToolUse', 'Bash'))
+    notes.hookReply(evt('PostToolUse', 'Monitor'))
+    notes.hookReply(evt('PostToolUse', 'Monitor'))
+    expect(notes.hookReply(evt('Stop'))).toBeNull()
+  })
+
+  it('is no prompt for a session that is still working', () => {
+    const f = file()
+    const notes = new RestoreNotes(() => f)
+    notes.add('s1', 'hello', 1, true)
+    notes.add('s2', 'hello', 1, false)
+    expect(notes.takeIdle('s1')).toBeNull()
+    expect(notes.takeIdle('s2')).toBe('hello')
+  })
+
+  it('reaches a session that wants to stop before it read its note', () => {
+    const f = file()
+    const notes = new RestoreNotes(() => f)
+    notes.add('s1', 'hello', 1)
+    expect(notes.hookReply(evt('Stop'))).toEqual({ decision: 'block', reason: 'hello' })
   })
 })

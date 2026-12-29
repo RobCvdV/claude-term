@@ -12,6 +12,8 @@ export interface SessionRecord {
   manual: boolean
   /** the last name claude-term gave Claude; a different one was set elsewhere */
   lastSet: string | null
+  /** chosen, but Claude Code gets it only with the next prompt */
+  wanted?: string
   ticket: SessionTicket | null
   branch: string | null
   /** every folder it worked in, its own first */
@@ -21,6 +23,8 @@ export interface SessionRecord {
   readOnly?: boolean
   /** claude-term moved it to the background for an update, so it is still its tab's own */
   moved?: boolean
+  /** a moved session's title from Claude Code itself, which it reports only when it works */
+  title?: string
 }
 
 const MAX_RECORDS = 3000

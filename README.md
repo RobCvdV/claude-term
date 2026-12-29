@@ -323,6 +323,9 @@ tokens are read from your login shell.
   back and its Claude session is resumed in its own folder — background agents are re-attached,
   not restarted. Sessions resume one at a time, a few seconds apart; the tab you open or type
   in goes first. A dev build (`npm run dev`) starts with one fresh tab instead.
+- An update doesn't stop work: sessions that are working first move to the background, and the
+  restarted app attaches their tabs again. Monitors can't move along, so each session starts its
+  own again. A session that waits for your answer can't move; you can then restart later.
 - `/ct-awake 19:00` (or `2h`), or the status bar's keep-awake clock, keeps the Mac from
   idle-sleeping until then, also across a restart; `/ct-awake off` ends it. The clock also sets
   daily times that keep it awake by themselves. The display still can sleep, and closing the lid
