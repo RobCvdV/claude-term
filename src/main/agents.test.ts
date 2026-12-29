@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { findBgJobForSession } from './agents'
+import { findBgJobForSession, jobSessionSince } from './agents'
 
 let jobs: string
 
@@ -85,5 +85,20 @@ describe('findBgJobForSession', () => {
     expect(findBgJobForSession('bdd0ac82-332f-4934-afa7-6135412def61', jobs)?.jobId).toBe(
       'bdd0ac82'
     )
+  })
+})
+
+describe('jobSessionSince', () => {
+  it('accepts only a job made after the move began', () => {
+    const dir = join(jobs, 'fef93e1b')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      join(dir, 'state.json'),
+      JSON.stringify({ sessionId: 'fef93e1b-x', createdAt: '2026-12-29T12:00:00.000Z' })
+    )
+    const made = Date.parse('2026-12-29T12:00:00.000Z')
+    expect(jobSessionSince('fef93e1b', made - 1, jobs)).toBe('fef93e1b-x')
+    expect(jobSessionSince('fef93e1b', made + 1, jobs)).toBeNull()
+    expect(jobSessionSince('00000000', 0, jobs)).toBeNull()
   })
 })

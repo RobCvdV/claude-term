@@ -1,4 +1,5 @@
 import type { HookEvent, RunningWork } from '../shared/types'
+import type { MonitorRun } from './restore-notes'
 
 const MAX_LABEL = 200
 
@@ -67,4 +68,50 @@ export function runningOf(
       ? [{ kind: 'shell', label: shell.command.slice(0, MAX_LABEL), since: shell.since }]
       : []
   return [...own, ...(claudeActive ? background : [])]
+}
+
+/** A Monitor call that started one (its PostToolUse); null when the event is something else. */
+export function startedMonitor(evt: HookEvent, now: number): MonitorRun | null {
+  if (evt.tool_name !== 'Monitor') return null
+  const input = (evt.tool_input ?? {}) as { command?: unknown; description?: unknown; ws?: unknown }
+  const res = (evt.tool_response ?? {}) as { taskId?: unknown; timeoutMs?: unknown }
+  if (typeof res.taskId !== 'string') return null
+  const command =
+    typeof input.command === 'string'
+      ? input.command
+      : input.ws
+        ? `WebSocket ${JSON.stringify(input.ws)}`
+        : null
+  if (!command) return null
+  return {
+    id: res.taskId,
+    description: typeof input.description === 'string' ? input.description : command,
+    command,
+    startedAt: now,
+    limitMs: typeof res.timeoutMs === 'number' && res.timeoutMs > 0 ? res.timeoutMs : null
+  }
+}
+
+/** The monitors a Stop hook still lists, with what is known of how they started. */
+export function stillRunning(
+  known: Map<string, MonitorRun> | undefined,
+  tasks: unknown[]
+): Map<string, MonitorRun> {
+  const out = new Map<string, MonitorRun>()
+  for (const t of tasks as BackgroundTask[]) {
+    if (t.type !== 'monitor' || !t.id) continue
+    const run = known?.get(t.id)
+    const what = t.command || t.description
+    if (run) out.set(t.id, run)
+    else if (what) {
+      out.set(t.id, {
+        id: t.id,
+        description: t.description || what,
+        command: what,
+        startedAt: null,
+        limitMs: null
+      })
+    }
+  }
+  return out
 }

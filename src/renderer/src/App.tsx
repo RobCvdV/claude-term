@@ -29,6 +29,7 @@ import { WINDOW_KIND, windowTitle } from '../../shared/window-titles'
 import { insertIndexAt, moveItem, tabCenters } from './tab-reorder'
 import { needsInput, nextAttentionTab } from './attention'
 import { closeTabConfirmMessage } from './close-guard'
+import { UpdateProgress } from './components/UpdateProgress'
 import { persistedSessionOf, type RestoredSession } from './session-persist'
 import { forgetPromptHistory, persistedHistoryFor, restorePromptHistory } from './prompt-history'
 import { forgetDraft, persistedDraftFor, restoreDraft } from './prompt-drafts'
@@ -1039,6 +1040,7 @@ export default function App(): React.JSX.Element {
         attentionCount={attentionCount}
         onJumpAttention={jumpAttention}
       />
+      <UpdateProgress onDone={() => activeIdRef.current && restoreFocus(activeIdRef.current)} />
       {showActivity && (
         <ActivityOverview
           onClose={() => {

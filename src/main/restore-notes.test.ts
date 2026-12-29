@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest'
+import { mkdtempSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { restoreNote, RestoreNotes, type MonitorRun } from './restore-notes'
+
+const at = (h: number, m: number): number => new Date(2026, 11, 29, h, m).getTime()
+const timer: MonitorRun = {
+  id: 'b1',
+  description: 'half an hour',
+  command: 'sleep 1800; echo done',
+  startedAt: at(12, 0),
+  limitMs: 40 * 60_000
+}
+
+describe('restoreNote', () => {
+  it('gives the times a session needs to shorten a wait', () => {
+    const note = restoreNote(
+      { how: 'moved', busy: false, monitors: [timer], commands: [] },
+      at(12, 20)
+    )
+    expect(note).toContain(
+      '- Monitor "half an hour" (started 12:00, 20 minutes ago; time limit 40 minutes): sleep 1800; echo done'
+    )
+    expect(note).toContain('stopped at 12:20')
+    expect(note).toContain('Nothing else is asked of you now.')
+  })
+
+  it('has nothing to say to a session that lost nothing', () => {
+    expect(restoreNote({ how: 'moved', busy: true, monitors: [], commands: [] }, 0)).toBeNull()
+    expect(restoreNote({ how: 'resumed', busy: false, monitors: [], commands: [] }, 0)).toBeNull()
+  })
+
+  it('tells a session that was cut off to check its last step', () => {
+    const note = restoreNote(
+      { how: 'resumed', busy: true, monitors: [], commands: ['npm run dev'] },
+      at(9, 5)
+    )
+    expect(note).toContain('in the middle of its work')
+    expect(note).toContain('- Background command: npm run dev')
+    expect(note).toContain('Check what your last step already did')
+  })
+})
+
+describe('RestoreNotes', () => {
+  const file = (): string => join(mkdtempSync(join(tmpdir(), 'ct-notes-')), 'notes.json')
+
+  it('survives a restart and is given once', () => {
+    const f = file()
+    new RestoreNotes(() => f).add('s1', 'hello')
+    const next = new RestoreNotes(() => f)
+    next.load()
+    expect(next.take('s2')).toBeNull()
+    expect(next.take('s1')).toBe('hello')
+    expect(next.take('s1')).toBeNull()
+    const third = new RestoreNotes(() => f)
+    third.load()
+    expect(third.take('s1')).toBeNull()
+  })
+
+  it('drops a note from long ago', () => {
+    const f = file()
+    new RestoreNotes(
+      () => f,
+      () => 0
+    ).add('s1', 'old')
+    const next = new RestoreNotes(() => f)
+    next.load()
+    expect(next.take('s1')).toBeNull()
+  })
+
+  it('goes with the main session’s next tool result, not a subagent’s', () => {
+    const f = file()
+    const notes = new RestoreNotes(() => f)
+    notes.add('s1', 'hello')
+    const evt = { hook_event_name: 'PostToolUse', session_id: 's1' }
+    expect(notes.hookReply({ ...evt, agent_id: 'a1' })).toBeNull()
+    expect(notes.hookReply({ ...evt, hook_event_name: 'Stop' })).toBeNull()
+    expect(notes.hookReply(evt)).toEqual({
+      hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'hello' }
+    })
+    expect(notes.hookReply(evt)).toBeNull()
+  })
+})

@@ -43,6 +43,18 @@ function setup(): {
 }
 
 describe('SessionNaming', () => {
+  it('keeps the name when the session moves to the background', () => {
+    const { naming, index, status, observe } = setup()
+    observe()
+    naming.rename('t1', 'Planning race')
+    naming.sessionMoved('t1', 's1', 's2')
+    status.sessionId = 's2'
+    observe()
+    expect(naming.display('t1')).toBe('Planning race')
+    expect(index.get('s1')).toBeNull()
+    expect(index.get('s2')).toMatchObject({ name: 'Planning race', moved: true })
+  })
+
   it('asks a new session to name its work at its first prompt', () => {
     const { observe, prompt } = setup()
     observe({ git: git('bugfix/MTX-1-race', { key: 'MTX-1', summary: 'Planning race' }) })

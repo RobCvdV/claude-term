@@ -22,7 +22,8 @@ case "${1:-}" in
       exit 1
     fi
     mkdir -p "$PROFILE"
-    rm -f "$PROFILE/session.json"
+    # rehearsing an update: the second start restores what the first one left
+    [ -n "${CLAUDE_TERM_REHEARSE_UPDATE:-}" ] || rm -f "$PROFILE/session.json"
     REAL="$HOME/Library/Application Support/claude-term/jira-credentials.json"
     if [ -f "$REAL" ] && grep -q '"enc":false' "$REAL"; then cp "$REAL" "$PROFILE/"; fi
     [ -f "$PROFILE/app-settings.json" ] || echo '{"jiraTicketStatus":true}' > "$PROFILE/app-settings.json"

@@ -197,6 +197,24 @@ export function readJobState(
   }
 }
 
+/** The session of a job made at or after `since`; null when there is no such job. */
+export function jobSessionSince(
+  jobId: string,
+  since: number,
+  jobsDir = join(claudeConfigDir(), 'jobs')
+): string | null {
+  try {
+    const job = JSON.parse(readFileSync(join(jobsDir, jobId, 'state.json'), 'utf8')) as {
+      sessionId?: unknown
+      createdAt?: unknown
+    }
+    if (typeof job.sessionId !== 'string' || typeof job.createdAt !== 'string') return null
+    return Date.parse(job.createdAt) >= since ? job.sessionId : null
+  } catch {
+    return null
+  }
+}
+
 export async function jobIdForRefusedResume(sessionId: string): Promise<string | null> {
   const bg = await findLiveBackgroundAgent(sessionId, true)
   return bg?.id ?? bg?.sessionId ?? findBgJobForSession(sessionId)?.jobId ?? null

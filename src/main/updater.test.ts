@@ -50,7 +50,7 @@ const win = {
   }
 }
 const getWindow = (): never => win as never
-const prepareQuit = vi.fn()
+const prepareQuit = vi.fn(async () => true)
 
 /** Fresh module state with the updater running and, optionally, `downloaded`
  *  already sitting on disk waiting to install (the header-pill state). */
@@ -158,6 +158,15 @@ describe('header update pill', () => {
 
     expect(await mod.installUpdate(getWindow, prepareQuit)).toBe(true)
     expect(quitAndInstall).toHaveBeenCalled()
+  })
+})
+
+describe('a developer who waits after all', () => {
+  it('does not restart when working sessions would be cut off', async () => {
+    const mod = await boot({ feed: '1.1', downloaded: '1.1' })
+    prepareQuit.mockResolvedValueOnce(false)
+    expect(await mod.installUpdate(getWindow, prepareQuit)).toBe(false)
+    expect(quitAndInstall).not.toHaveBeenCalled()
   })
 })
 

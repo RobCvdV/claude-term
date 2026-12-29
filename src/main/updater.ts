@@ -102,11 +102,12 @@ function forget(): void {
 }
 
 /** Ask the user to restart & install the downloaded update. On consent, await
- *  `prepareQuit` (so the app tears down cleanly without the normal quit prompts)
- *  and relaunch into the installer. Returns whether the install was started. */
+ *  `prepareQuit` (it moves working sessions to the background and tears the app
+ *  down without the normal quit prompts; false: not now) and relaunch into the
+ *  installer. Returns whether the install was started. */
 async function promptAndInstall(
   getWindow: () => BrowserWindow | null,
-  prepareQuit: () => Promise<void>
+  prepareQuit: () => Promise<boolean>
 ): Promise<boolean> {
   if (!downloadedVersion) return false
   const win = getWindow()
@@ -116,11 +117,12 @@ async function promptAndInstall(
     defaultId: 0,
     cancelId: 1,
     message: `Restart to update to v${downloadedVersion}?`,
-    detail: 'Your tabs and sessions will reopen and reconnect.'
+    detail:
+      'Your tabs and sessions reopen. Sessions at work keep going in the background meanwhile.'
   }
   const choice = win ? dialog.showMessageBoxSync(win, opts) : dialog.showMessageBoxSync(opts)
   if (choice !== 0) return false
-  await prepareQuit()
+  if (!(await prepareQuit())) return false
   // (isSilent=false, isForceRunAfter=true): show the brief installer on Windows
   // but always relaunch afterwards; macOS always relaunches. The relaunched app
   // restores its tabs + resumes/reattaches sessions via the normal startup path.
@@ -138,7 +140,7 @@ async function promptAndInstall(
  */
 export async function installUpdate(
   getWindow: () => BrowserWindow | null,
-  prepareQuit: () => Promise<void>
+  prepareQuit: () => Promise<boolean>
 ): Promise<boolean> {
   const pending = downloadedVersion
   const result = await check()
@@ -170,7 +172,7 @@ export async function installUpdate(
  */
 export async function checkForUpdatesInteractive(
   getWindow: () => BrowserWindow | null,
-  prepareQuit: () => Promise<void>
+  prepareQuit: () => Promise<boolean>
 ): Promise<void> {
   if (!app.isPackaged) {
     box(getWindow, {
@@ -220,7 +222,7 @@ const RESTART_DELAY_MS = 1_000
  * newest release once it is downloaded, re-checking first like the pill does;
  * otherwise says what happens instead.
  */
-export async function updateNow(prepareQuit: () => Promise<void>): Promise<string> {
+export async function updateNow(prepareQuit: () => Promise<boolean>): Promise<string> {
   if (!app.isPackaged) return 'Updates only work in the installed app.'
   const pending = downloadedVersion
   const result = await check()
@@ -234,10 +236,9 @@ export async function updateNow(prepareQuit: () => Promise<void>): Promise<strin
   }
   const version = pending
   setTimeout(async () => {
-    await prepareQuit()
-    autoUpdater.quitAndInstall(false, true)
+    if (await prepareQuit()) autoUpdater.quitAndInstall(false, true)
   }, RESTART_DELAY_MS)
-  return `Restarting to install v${version}; your tabs and sessions reopen.`
+  return `Restarting to install v${version}; sessions at work keep going, and your tabs reopen.`
 }
 
 function box(getWindow: () => BrowserWindow | null, opts: Electron.MessageBoxOptions): void {

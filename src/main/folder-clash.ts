@@ -225,6 +225,13 @@ export class FolderGuard {
     this.start(tabId, evt.session_id, writingFolders({ ...snap, cwd }, this.deps.fromSettings), cwd)
   }
 
+  /** The tab's session goes on under another id. */
+  sessionMoved(tabId: TabId, from: string, to: string): void {
+    if (this.sessions.has(tabId)) this.sessions.set(tabId, to)
+    const shared = this.readOnlyIn.get(from)
+    if (shared) this.readOnlyIn.set(to, shared)
+  }
+
   /** Every status update. */
   observe(status: TabStatus): void {
     const { tabId } = status

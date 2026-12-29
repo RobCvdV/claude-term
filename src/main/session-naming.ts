@@ -262,6 +262,16 @@ export class SessionNaming {
     return `Named "${name}".`
   }
 
+  /** The tab's session goes on as `to`: same work, same name. */
+  sessionMoved(tabId: TabId, from: string, to: string): void {
+    const t = this.tab(tabId)
+    this.deps.index.carryOver(from, to, this.now())
+    // not handed to Claude Code yet, and the restart forgets `wanted`
+    if (t.wanted) this.deps.index.put(withName(this.record(to), t.wanted))
+    t.sessionId = to
+    t.live = null
+  }
+
   /** The developer renamed the tab's session (tab bar, phone, Claudia). */
   rename(tabId: TabId, raw: string): boolean {
     const t = this.tab(tabId)

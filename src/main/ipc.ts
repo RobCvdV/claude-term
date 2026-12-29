@@ -70,7 +70,7 @@ import { DeviceRegistry } from './companion/devices'
 import { Pairing } from './companion/pairing'
 import { CompanionServer } from './companion/server'
 import { reachableAddress } from './companion/bind-address'
-import { StatusServer } from './status-server'
+import { StatusServer, type WorkingTab } from './status-server'
 import { listBranchRefs, listBranches, listCommands, listDirs, searchFiles } from './completions'
 import {
   isWorkspaceRoot,
@@ -80,7 +80,16 @@ import {
 } from './branch-list'
 import { listNpmScripts } from './npm-scripts'
 import { switchBranch } from './git-actions'
-import { jobIdForRefusedResume, resolveRevive, warmLiveAgents } from './agents'
+import {
+  jobIdForRefusedResume,
+  jobSessionSince,
+  resolveRevive,
+  stopBackgroundAgent,
+  warmLiveAgents
+} from './agents'
+import { RestoreNotes } from './restore-notes'
+import { moveToBackground, type MoveResult } from './session-move'
+import { handOverSessions, type HandoverDeps } from './update-handover'
 import { claudeConfigDirIn, prefetchConfigDirs } from './claude-dir'
 import { buildActivityReport, workSpansForDates } from './activity-log'
 import {
@@ -225,9 +234,16 @@ export interface AppServices {
   board: PanelWindow
   /** send to every app-wide panel (Mission control, Work board) */
   sendPanels: (channel: string, ...args: unknown[]) => void
+  /** What restarted sessions still have to hear about the restart. */
+  notes: RestoreNotes
+  /** Before an update's restart: move working sessions to the background.
+   *  Resolves whether the restart may go on. */
+  handOver: (confirm: HandoverDeps['confirm']) => Promise<boolean>
   /** Drop the wake lock — called on the way out. */
   releaseSleepBlocker: () => void
 }
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 export function createServices(windows: TerminalWindows): AppServices {
   // stable endpoint (port+token survive restarts) so a background agent's
@@ -295,8 +311,19 @@ export function createServices(windows: TerminalWindows): AppServices {
     },
     changed: (tabId) => status.setFolderState(tabId, guard.readOnly(tabId), guard.clash(tabId))
   })
+  const notes = new RestoreNotes(() => join(app.getPath('userData'), 'restore-notes.json'))
+  notes.load()
   status.hookReply = (tabId, evt) =>
+    notes.hookReply(evt) ??
     mergeReplies(guard.hookReply(tabId, evt), () => naming.hookReply(status.snapshot(tabId), evt))
+  // an idle session has no tool result to read its note with
+  status.promptFor = (tabId, event) =>
+    event.kind === 'keys' &&
+    event.state === 'prompt' &&
+    status.snapshot(tabId)?.activity === 'idle' &&
+    typeof event.session_id === 'string'
+      ? notes.take(event.session_id)
+      : null
   const findSessions = (query: string): SessionMatch[] => {
     const live = new Map(
       status
@@ -378,9 +405,10 @@ export function createServices(windows: TerminalWindows): AppServices {
     deliver: (tabId, text) => ptys.injectPrompt(tabId, text),
     ready: (tabId) => {
       const snap = status.snapshot(tabId)
-      return Boolean(snap?.claudeActive) && tabCanTakeInput(snap?.activity)
+      return !handingOver && Boolean(snap?.claudeActive) && tabCanTakeInput(snap?.activity)
     }
   })
+  let handingOver = false
   const feed = new ConversationFeed({
     turnsFor: (sessionId) => conversationTurns(sessionId),
     sessionOf: (tabId) => status.snapshot(tabId)?.sessionId ?? null
@@ -474,7 +502,8 @@ export function createServices(windows: TerminalWindows): AppServices {
         const procs = parsePs(out)
         for (const { tabId, work } of tabs) {
           const pid = ptys.pid(tabId)
-          if (!pid) continue
+          // an attached session's commands run under Claude Code's own supervisor
+          if (!pid || status.isAttached(tabId)) continue
           const commands = descendantCommands(procs, pid)
           for (const w of work) {
             const key = `${tabId}:${w.id}`
@@ -522,6 +551,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     if (event.kind === 'keys') {
       send('tab:uiKeys', tabId, event.state, event.text ?? null)
       parked.noteKeys(tabId, String(event.state))
+      status.noteTyping(tabId, event.state === 'typing')
       if (event.state === 'prompt' || event.state === 'typing') status.dialogClosed(tabId)
       else if (event.state === 'dialog') status.noteDialogKeys(tabId)
     } else if (event.kind === 'session.end') send('tab:uiKeys', tabId, null)
@@ -533,9 +563,11 @@ export function createServices(windows: TerminalWindows): AppServices {
       status.markTool(
         tabId,
         String(event.tool ?? ''),
-        typeof event.detail === 'string' ? event.detail : null
+        typeof event.detail === 'string' ? event.detail : null,
+        typeof event.id === 'string' ? event.id : null
       )
-    else if (event.kind === 'tool.end') status.markTool(tabId, null)
+    else if (event.kind === 'tool.end')
+      status.markTool(tabId, null, null, typeof event.id === 'string' ? event.id : null)
     else if (event.kind === 'task.end') status.markTaskEnded(tabId, String(event.id ?? ''))
   }
   status.onModRequest = (tabId, action, body) =>
@@ -631,7 +663,72 @@ export function createServices(windows: TerminalWindows): AppServices {
     })
   }
 
+  const moveSession = async (tab: WorkingTab): Promise<MoveResult> => {
+    const { tabId } = tab
+    // a prompt held for a phone goes back to the terminal, and moves along from there
+    parked.releaseTab(tabId)
+    const jobs = join(await claudeConfigDirIn(status.getCwd(tabId) ?? homedir()), 'jobs')
+    status.beginMove(tabId)
+    let res: MoveResult = { ok: false, reason: 'Claude Code did not move it' }
+    try {
+      res = await moveToBackground(tabId, {
+        state: () => status.moveState(tabId),
+        write: (_t, data) => ptys.write(tabId, data),
+        watch: (_t, onData) => ptys.watch(tabId, onData),
+        jobSession: async (_t, jobId, since) => {
+          for (let i = 0; i < 10; i++) {
+            const id = jobSessionSince(jobId, since, jobs)
+            if (id) return id
+            await sleep(200)
+          }
+          return null
+        },
+        now: Date.now,
+        sleep
+      })
+      if (res.ok) {
+        naming.sessionMoved(tabId, tab.sessionId, res.sessionId)
+        guard.sessionMoved(tabId, tab.sessionId, res.sessionId)
+      }
+      return res
+    } finally {
+      status.endMove(tabId, res.ok ? res : null)
+    }
+  }
+
+  const handOver = async (confirm: HandoverDeps['confirm']): Promise<boolean> => {
+    if (handingOver) return false
+    handingOver = true
+    const progress = (text: string | null): void => windows.broadcast('update:progress', text)
+    let go = false
+    try {
+      go = await handOverSessions({
+        working: () => status.workingTabs(),
+        move: moveSession,
+        reattach: (tabId, jobId) => {
+          const id = status.snapshot(tabId)?.sessionId
+          if (id) status.markAttached(tabId, id, jobId)
+          void ptys.attachInPlace(tabId, jobId)
+        },
+        notes,
+        confirm,
+        progress,
+        now: Date.now,
+        sleep
+      })
+      return go
+    } finally {
+      handingOver = go
+      if (!go) {
+        progress(null)
+        for (const s of status.allSnapshots()) queue.flush(s.tabId)
+      }
+    }
+  }
+
   return {
+    handOver,
+    notes,
     desktop,
     sessionClock,
     mission,
@@ -675,7 +772,7 @@ export function registerIpc(
   services: AppServices,
   windows: TerminalWindows,
   /** tears the app down for an update's restart */
-  prepareUpdateQuit: () => Promise<void>
+  prepareUpdateQuit: () => Promise<boolean>
 ): IpcHandles {
   const { ptys, status, checkpoints, parked, queue, notifier } = services
 
@@ -791,7 +888,9 @@ export function registerIpc(
           if (revive.mode === 'attach') {
             await ptys.create(tabId, dir, undefined, revive.jobId)
           } else if (revive.mode === 'resume') {
-            await ptys.create(tabId, dir, resume, undefined, launch)
+            const note = services.notes.take(resume)
+            const start = note ? { ...launch, prompt: note } : launch
+            await ptys.create(tabId, dir, resume, undefined, start)
           } else {
             await ptys.create(tabId, dir, undefined, undefined, launch)
           }
@@ -899,7 +998,14 @@ export function registerIpc(
       return askClose(win, look, confirm)
     }
   )
+  // a session claude-term moved to the background is still its tab's own
+  const stopMoved = (tabId: TabId): void => {
+    const job = status.jobOf(tabId)
+    const id = status.snapshot(tabId)?.sessionId
+    if (job && id && services.sessionIndex.get(id)?.moved) void stopBackgroundAgent(job)
+  }
   ipcMain.handle('tab:close', async (_e, tabId: TabId, remove?: boolean) => {
+    stopMoved(tabId)
     const cwd = status.snapshot(tabId)?.cwd
     const root = remove && cwd ? worktreeOf(cwd) : null
     // claimed before the tab is gone: new work must not start in it meanwhile
@@ -1805,6 +1911,7 @@ export function registerIpc(
     loadSession,
     writeSession,
     disposeTabs: async (tabIds) => {
+      tabIds.forEach(stopMoved)
       await disposeAll(tabIds, tabResources)
     },
     resendStatus: (tabId) => {

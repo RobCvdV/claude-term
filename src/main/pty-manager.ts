@@ -5,6 +5,7 @@ import { loginShellEnv, resolveClaudePath, resolveShell } from './shell-env'
 import { buildSettingsOverlay, setupClaudeLauncher } from './settings-overlay'
 import { setOf } from './worktree-set'
 import { ReviveQueue } from './revive-queue'
+import { flatText } from './tty-text'
 
 /** Delay between the bracketed-paste close and the submitting \r, so the TUI
  *  ingests the paste as prompt text before Enter arrives. */
@@ -81,6 +82,7 @@ export class PtyManager {
   private spawning = new Map<TabId, boolean>()
   /** spawned revives whose claude has not reported yet */
   private awaitingReady = new Map<TabId, NodeJS.Timeout>()
+  private watchers = new Map<TabId, (data: string) => void>()
 
   constructor(
     private getServerInfo: () => { port: number; token: string },
@@ -161,6 +163,7 @@ export class PtyManager {
     if (resume) this.watchBgRefusal(tab, resume)
     proc.onData((data) => {
       if (tab.refusal) this.checkBgRefusal(tabId, tab, data)
+      this.watchers.get(tabId)?.(data)
       this.emit.data(tabId, data)
     })
     proc.onExit(({ exitCode }) => {
@@ -226,22 +229,12 @@ export class PtyManager {
   }
 
   /** Both the refusal phrase and the resumed session id must appear before we
-   *  act. Escapes are stripped from the whole accumulated tail rather than
-   *  per chunk — a PTY read can split an escape sequence down the middle, and
-   *  the leftover bytes would then sit inside the phrase we're looking for.
-   *  Whitespace goes too, because the message hard-wraps at the tab width. */
+   *  act, in the whole accumulated tail (see flatText). */
   private checkBgRefusal(tabId: TabId, tab: TabPty, data: string): void {
     const watch = tab.refusal
     if (!watch) return
     watch.buf = (watch.buf + data).slice(-8192)
-    const clean = watch.buf
-      // eslint-disable-next-line no-control-regex -- stripping escapes needs ESC
-      .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
-      // eslint-disable-next-line no-control-regex -- as above
-      .replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '')
-      // eslint-disable-next-line no-control-regex -- as above
-      .replace(/\x1b./g, '')
-      .replace(/\s+/g, '')
+    const clean = flatText(watch.buf)
     if (!clean.includes(BG_REFUSAL) || !clean.includes(watch.sessionId)) return
     const sessionId = watch.sessionId
     this.clearRefusalWatch(tab)
@@ -257,6 +250,12 @@ export class PtyManager {
     const realClaude = await resolveClaudePath()
     const current = this.tabs.get(tabId)
     if (current && !current.exited) current.proc.write(`"${realClaude}" attach ${jobId}\r`)
+  }
+
+  /** See the tab's output from now on; returns the stop. One watcher per tab. */
+  watch(tabId: TabId, onData: (data: string) => void): () => void {
+    this.watchers.set(tabId, onData)
+    return () => void this.watchers.delete(tabId)
   }
 
   /** Follow the tab's home folder when it moves (see StatusServer.moveHome),

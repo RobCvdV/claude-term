@@ -19,6 +19,8 @@ export interface SessionRecord {
   lastActive: number
   /** started read-only, so it may share a folder with a writing session */
   readOnly?: boolean
+  /** claude-term moved it to the background for an update, so it is still its tab's own */
+  moved?: boolean
 }
 
 const MAX_RECORDS = 3000
@@ -86,6 +88,13 @@ export class SessionIndex {
     if (old && JSON.stringify(old) === JSON.stringify(rec)) return
     this.records.set(rec.sessionId, rec)
     this.scheduleSave()
+  }
+
+  /** The session goes on under a new id (moved to the background). */
+  carryOver(from: string, to: string, now: number): void {
+    const old = this.records.get(from) ?? blankRecord(from, now)
+    this.records.delete(from)
+    this.put({ ...old, sessionId: to, lastActive: now, moved: true })
   }
 
   flush(): void {
