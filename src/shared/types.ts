@@ -75,7 +75,7 @@ export interface GitInfo {
   /** review state of that PR (same lookup as prUrl) */
   pr: BranchPr | null
   /** without an open PR: the branch's last merged one */
-  mergedPr: { number: number; url: string; head?: string | null } | null
+  mergedPr: MergedPr | null
   /** commits on HEAD that mergedPr's head commit lacks; null when they can't be compared */
   afterMerge?: number | null
   /** the PR lookup has answered at least once, so a null pr/mergedPr means none */
@@ -86,6 +86,17 @@ export interface GitInfo {
   ticket: TicketStatus | null
   /** repo has .github/workflows — drives the Actions link */
   hasWorkflows: boolean
+}
+
+export interface MergedPr {
+  number: number
+  url: string
+  /** the commit it merged, to tell whether the branch moved on after it */
+  head?: string | null
+  /** who merged it, when (ISO) and into which branch */
+  by?: string | null
+  at?: string | null
+  into?: string | null
 }
 
 /** blue = no verdict yet, green = approved, orange = changes requested */
@@ -779,6 +790,7 @@ export interface NotifyEvents {
   prApproved: boolean
   prChanges: boolean
   prComments: boolean
+  prMerged: boolean
   ciFailed: boolean
   ciFixed: boolean
   /** an e2e test group on Device Farm failed */

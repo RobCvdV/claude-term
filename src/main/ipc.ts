@@ -49,6 +49,8 @@ import { integrationStatus } from './integrations'
 import { completeWithClaude, editWithClaude, warmUpClaude } from './claude-complete'
 import { DesktopNotifier } from './desktop-notifier'
 import { WorkWatch } from './work-watch'
+import { mergeNote, OwnMerges, sessionOfBranch } from './merge-news'
+import { OpenPrs } from './open-prs'
 import { recentlyMovedByUs } from './ticket-status'
 import { PtyManager } from './pty-manager'
 import { descendantCommands, parsePs, shellTaskAlive } from './background-liveness'
@@ -525,9 +527,11 @@ export function createServices(windows: TerminalWindows): AppServices {
   setInterval(checkBackgroundShells, 10_000).unref()
 
   status.parkHook = (tabId, evt, res) => parked.tryPark(tabId, evt, res)
+  const ownMerges = new OwnMerges()
   status.onHook = (tabId, evt) => {
     parked.noteHook(tabId, evt)
     guard.onHook(tabId, evt)
+    ownMerges.onHook(tabId, evt)
   }
   const ignoredKeyEvents = new Map<string, string>()
   status.onModEvent = (tabId, event) => {
@@ -601,9 +605,20 @@ export function createServices(windows: TerminalWindows): AppServices {
     }
   )
   const work = new WorkWatch(
-    (e) => desktop.notify(e),
+    (e) => {
+      if (!e.merged) return desktop.notify(e)
+      const tabId = sessionOfBranch(
+        e.key,
+        status.allSnapshots(),
+        (root) => guard.holderFor([root])?.tabId ?? null
+      )
+      if (tabId && ownMerges.has(tabId, e.merged.number)) return
+      desktop.notify({ ...e, tabId: tabId ?? e.tabId })
+      if (tabId) queue.submit(tabId, mergeNote(e.merged))
+    },
     () => appSettings().behindThreshold,
-    recentlyMovedByUs
+    recentlyMovedByUs,
+    new OpenPrs(() => join(app.getPath('userData'), 'open-prs.json'))
   )
   const mission = new PanelWindow(
     { title: WINDOW_KIND.mission, query: '?mission=1' },

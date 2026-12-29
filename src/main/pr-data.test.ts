@@ -5,6 +5,7 @@ import {
   bitbucketBranchPr,
   bitbucketBranchState,
   githubBranchPr,
+  githubMergedPr,
   mapBitbucketReviews,
   mapGithubReviews,
   mapBitbucketPrs,
@@ -282,10 +283,54 @@ describe('merged PRs under a branch query', () => {
   it('takes the newest PR of any state as open or merged', () => {
     expect(bitbucketBranchState({ values: [row('MERGED')] })).toEqual({
       pr: null,
-      merged: { number: 4058, url: 'https://bb/4058', head: null }
+      merged: {
+        number: 4058,
+        url: 'https://bb/4058',
+        head: null,
+        by: null,
+        at: null,
+        into: null
+      }
     })
     expect(bitbucketBranchState({ values: [row('OPEN')] }).pr?.review).toBe('pending')
     expect(bitbucketBranchState({ values: [row('DECLINED')] })).toEqual({ pr: null, merged: null })
     expect(bitbucketBranchState({ values: [] })).toEqual({ pr: null, merged: null })
+  })
+})
+
+describe('who merged a PR, when and into what', () => {
+  it('reads a Bitbucket row', () => {
+    const row = {
+      id: 203,
+      state: 'MERGED',
+      links: { html: { href: 'https://bb/203' } },
+      source: { commit: { hash: 'abc' } },
+      destination: { branch: { name: 'develop' } },
+      closed_by: { display_name: 'Ann' },
+      updated_on: '2026-12-29T13:14:11Z'
+    }
+    expect(bitbucketBranchState({ values: [row] }).merged).toEqual({
+      number: 203,
+      url: 'https://bb/203',
+      head: 'abc',
+      by: 'Ann',
+      at: '2026-12-29T13:14:11Z',
+      into: 'develop'
+    })
+  })
+
+  it('reads gh pr list', () => {
+    const json = JSON.stringify([
+      {
+        number: 7,
+        url: 'https://gh/7',
+        headRefOid: 'abc',
+        mergedAt: '2026-12-29T13:14:11Z',
+        mergedBy: { login: 'ann', name: '' },
+        baseRefName: 'main'
+      }
+    ])
+    expect(githubMergedPr(json)).toMatchObject({ number: 7, by: 'ann', into: 'main' })
+    expect(githubMergedPr('[]')).toBeNull()
   })
 })

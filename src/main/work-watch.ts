@@ -4,6 +4,7 @@ import type {
   E2eRun,
   E2eState,
   GitInfo,
+  MergedPr,
   NotifyEvent,
   PrReview,
   TabId,
@@ -21,7 +22,18 @@ export interface WorkEvent {
   title: string
   body: string
   tabId: TabId
+  /** the PR, for `prMerged` */
+  merged?: MergedPr
 }
+
+interface OpenPrMemory {
+  get(key: string): number | undefined
+  set(key: string, number: number): unknown
+  delete(key: string): unknown
+}
+
+/** One branch of one repo, whichever tab looks at it. */
+export const branchKey = (git: GitInfo): string => `${git.remoteUrl}#${git.branch}`
 
 /** The parts of a branch's state a change notification is about. */
 export interface RepoSnap {
@@ -127,11 +139,15 @@ export function diffSnaps(
  */
 export class WorkWatch {
   private seen = new Map<string, RepoSnap>()
+  /** merges reported: another tab may still show the PR as open a moment */
+  private toldMerged = new Set<string>()
 
   constructor(
     private readonly emit: (e: WorkEvent) => void,
     private readonly behindThreshold: () => number,
-    private readonly movedByUs: (ticketKey: string) => boolean
+    private readonly movedByUs: (ticketKey: string) => boolean,
+    /** the last open PR per branch, kept over a restart */
+    private readonly openPrs: OpenPrMemory = new Map<string, number>()
   ) {}
 
   observe(status: TabStatus): void {
@@ -141,7 +157,8 @@ export class WorkWatch {
     ]
     for (const { git, ci, e2e } of repos) {
       if (!git?.branch || !git.remoteUrl) continue
-      const key = `${git.remoteUrl}#${git.branch}`
+      const key = branchKey(git)
+      this.observeMerge(key, git, status.tabId)
       const next = snapOf(git, ci, this.behindThreshold(), e2e)
       const prev = this.seen.get(key)
       // keep the last known CI / ticket through a poll that came back empty
@@ -163,5 +180,27 @@ export class WorkWatch {
         this.emit({ ...change, key, tabId: status.tabId })
       }
     }
+  }
+
+  private observeMerge(key: string, git: GitInfo, tabId: TabId): void {
+    const { pr, mergedPr } = git
+    const open = this.openPrs.get(key)
+    if (pr) {
+      if (open !== pr.number && !this.toldMerged.has(`${key}#${pr.number}`)) {
+        this.openPrs.set(key, pr.number)
+      }
+      return
+    }
+    if (!mergedPr || mergedPr.number !== open) return
+    this.openPrs.delete(key)
+    this.toldMerged.add(`${key}#${open}`)
+    this.emit({
+      kind: 'prMerged',
+      key,
+      title: `PR #${open} merged${mergedPr.into ? ` into ${mergedPr.into}` : ''}`,
+      body: git.branch,
+      tabId,
+      merged: mergedPr
+    })
   }
 }

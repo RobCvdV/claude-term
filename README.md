@@ -228,6 +228,8 @@ come from it, and Mission control's ticket pills too; without it, from Jira.
   offers to remove it too.
 - Builds, reviews and ticket moves on work without a tab notify like a tab's own, also while the
   board is closed (Settings → Watch my open work in the background).
+- A session hears it when its PR is merged by someone else, such as you in Bitbucket or GitHub: it
+  finishes what waited for that and says what is left.
 - **Worktree sets**: a new worktree gets a numbered folder of its own, such as `.worktrees/next-4/`,
   holding the repo and a copy of every extra folder from its settings (`additionalDirectories`)
   that is a git checkout, each at its origin's main. The session works in those copies, and is asked
@@ -312,7 +314,7 @@ suggested worklogs from the panel.
 ### Settings and notifications
 
 `⌘,` holds the switches: macOS notifications (PR approved, changes requested, comments, ready to
-merge, review requested, build failed or fixed, ticket moved, needs input), the Jira status
+merge, merged, review requested, build failed or fixed, ticket moved, needs input), the Jira status
 lookup, CI polling, the review list, the behind-main threshold, window and tab behaviour,
 keep-awake, spell check, volume, and which services have credentials. Jira connects here; other
 tokens are read from your login shell.
