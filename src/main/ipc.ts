@@ -89,7 +89,7 @@ import {
   stopBackgroundAgent,
   warmLiveAgents
 } from './agents'
-import { RestoreNotes } from './restore-notes'
+import { exitCodeReply, RestoreNotes } from './restore-notes'
 import { moveToBackground, type MoveResult } from './session-move'
 import { handOverSessions, type HandoverDeps } from './update-handover'
 import { claudeConfigDirIn, prefetchConfigDirs } from './claude-dir'
@@ -241,6 +241,8 @@ export interface AppServices {
   /** Before an update's restart: move working sessions to the background.
    *  Resolves whether the restart may go on. */
   handOver: (confirm: HandoverDeps['confirm']) => Promise<boolean>
+  /** Show what an attached session had running at the last quit. */
+  restoreWork: (tabId: TabId, sessionId: string) => void
   /** End the tab's session if claude-term moved it to the background: it is still the tab's own. */
   stopMoved: (tabId: TabId) => void
   /** Drop the wake lock — called on the way out. */
@@ -325,7 +327,12 @@ export function createServices(windows: TerminalWindows): AppServices {
   notes.load()
   status.hookReply = (tabId, evt) =>
     notes.hookReply(evt) ??
-    mergeReplies(guard.hookReply(tabId, evt), () => naming.hookReply(status.snapshot(tabId), evt))
+    mergeReplies(
+      mergeReplies(guard.hookReply(tabId, evt), () =>
+        naming.hookReply(status.snapshot(tabId), evt)
+      ),
+      () => exitCodeReply(evt, !!sessionIndex.get(evt.session_id ?? '')?.moved)
+    )
   // an idle session has no tool result to read its note with
   status.promptFor = (tabId, event) =>
     event.kind === 'keys' &&
@@ -512,9 +519,11 @@ export function createServices(windows: TerminalWindows): AppServices {
         const procs = parsePs(out)
         for (const { tabId, work } of tabs) {
           const pid = ptys.pid(tabId)
+          if (!pid) continue
           // an attached session's commands run under Claude Code's own supervisor
-          if (!pid || status.isAttached(tabId)) continue
-          const commands = descendantCommands(procs, pid)
+          const commands = status.isAttached(tabId)
+            ? procs.map((p) => p.command)
+            : descendantCommands(procs, pid)
           for (const w of work) {
             const key = `${tabId}:${w.id}`
             if (shellTaskAlive(w, commands)) seenAlive.add(key)
@@ -525,6 +534,15 @@ export function createServices(windows: TerminalWindows): AppServices {
     )
   }
   setInterval(checkBackgroundShells, 10_000).unref()
+
+  const restoreWork = (tabId: TabId, sessionId: string): void => {
+    const saved = sessionIndex.get(sessionId)?.running
+    if (!saved) return
+    status.restoreWork(tabId, saved)
+    // seen in the last run, so one that ended meanwhile goes with the first check
+    for (const w of saved.work) if (w.kind === 'shell' && w.id) seenAlive.add(`${tabId}:${w.id}`)
+    checkBackgroundShells()
+  }
 
   status.parkHook = (tabId, evt, res) => parked.tryPark(tabId, evt, res)
   const ownMerges = new OwnMerges()
@@ -762,6 +780,7 @@ export function createServices(windows: TerminalWindows): AppServices {
 
   return {
     handOver,
+    restoreWork,
     stopMoved,
     notes,
     desktop,
@@ -940,10 +959,11 @@ export function registerIpc(
           // that launched it — synthesize activity until a real feed shows up
           if (revive.mode === 'attach') {
             status.markAttached(tabId, resume as string, revive.jobId)
+            services.restoreWork(tabId, resume as string)
             // a working session hears it through its hooks
             setTimeout(() => {
               if (status.snapshot(tabId)?.activity !== 'idle' || !status.isAttached(tabId)) return
-              const note = services.notes.take(resume)
+              const note = services.notes.takePrompt(resume as string)
               if (note) services.queue.submit(tabId, note)
             }, NOTE_WAIT_MS)
           }

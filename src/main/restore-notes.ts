@@ -21,6 +21,23 @@ export interface CutOff {
   commands: string[]
 }
 
+const EXIT_CODE_LOST =
+  'A command that was already running when the session moved reports exit code -1 when it ends, ' +
+  'whatever its real result was: judge it by its output.'
+
+/** Tells a moved session what the exit code in a command's notification is worth. */
+export function exitCodeReply(evt: HookEvent, moved: boolean): Record<string, unknown> | null {
+  if (!moved || evt.hook_event_name !== 'UserPromptSubmit') return null
+  const prompt = typeof evt.prompt === 'string' ? evt.prompt : ''
+  if (!prompt.includes('<task-notification>') || !prompt.includes('(exit code -1)')) return null
+  return {
+    hookSpecificOutput: {
+      hookEventName: 'UserPromptSubmit',
+      additionalContext: `claude-term moved this session to the background for an update. ${EXIT_CODE_LOST}`
+    }
+  }
+}
+
 const clock = (at: number): string => {
   const t = new Date(at)
   return `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`
@@ -44,7 +61,7 @@ export function restoreNote(c: CutOff, now: number): string | null {
     ...c.monitors.map((m) => monitorLine(m, now)),
     ...c.commands.map((cmd) => `- Background command: ${cmd}`)
   ]
-  if (stopped.length === 0 && (c.how === 'moved' || !c.busy)) return null
+  if (stopped.length === 0 && !c.busy) return null
   const parts = [
     c.how === 'moved'
       ? 'claude-term moved this session to the background for an update; it keeps running there.'
@@ -58,6 +75,7 @@ export function restoreNote(c: CutOff, now: number): string | null {
         'fixed moment or for an event starts again as it was.'
     )
   }
+  if (c.how === 'moved' && c.busy) parts.push(EXIT_CODE_LOST)
   if (c.how === 'resumed' && c.busy) {
     parts.push(
       'Check what your last step already did before you do it again, then carry on. ' +
@@ -85,6 +103,8 @@ interface Waiting {
   busy: boolean
   /** it read the note with a tool result, which it may have passed over */
   told?: boolean
+  /** good to know, but not worth a turn of its own */
+  fyi?: boolean
 }
 
 /** Notes waiting for their session, by session id; kept in a file over the restart. */
@@ -108,8 +128,8 @@ export class RestoreNotes {
     }
   }
 
-  add(sessionId: string, note: string, monitors = 0, busy = true): void {
-    this.notes[sessionId] = { note, at: this.now(), monitors, busy }
+  add(sessionId: string, note: string, monitors = 0, busy = true, fyi = false): void {
+    this.notes[sessionId] = { note, at: this.now(), monitors, busy, fyi }
     this.save()
   }
 
@@ -127,6 +147,11 @@ export class RestoreNotes {
     return this.notes[sessionId]?.busy ? null : this.take(sessionId)
   }
 
+  /** The note to send as a prompt, once. */
+  takePrompt(sessionId: string): string | null {
+    return this.notes[sessionId]?.fyi ? null : this.take(sessionId)
+  }
+
   /**
    * A working session reads its note with its next tool result. Monitors it has
    * not started again when it wants to stop are asked for once more.
@@ -135,6 +160,7 @@ export class RestoreNotes {
     const n = evt.session_id && !evt.agent_id ? this.notes[evt.session_id] : undefined
     if (!n) return null
     if (evt.hook_event_name === 'Stop') {
+      if (n.fyi) return null
       const note = this.take(evt.session_id)
       return { decision: 'block', reason: n.told ? `${NOT_STARTED}\n\n${note}` : note }
     }

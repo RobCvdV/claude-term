@@ -3,7 +3,7 @@ import { mkdtempSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type { HookEvent } from '../shared/types'
-import { restoreNote, RestoreNotes, type MonitorRun } from './restore-notes'
+import { exitCodeReply, restoreNote, RestoreNotes, type MonitorRun } from './restore-notes'
 
 const at = (h: number, m: number): number => new Date(2026, 11, 29, h, m).getTime()
 const timer: MonitorRun = {
@@ -28,8 +28,14 @@ describe('restoreNote', () => {
   })
 
   it('has nothing to say to a session that lost nothing', () => {
-    expect(restoreNote({ how: 'moved', busy: true, monitors: [], commands: [] }, 0)).toBeNull()
+    expect(restoreNote({ how: 'moved', busy: false, monitors: [], commands: [] }, 0)).toBeNull()
     expect(restoreNote({ how: 'resumed', busy: false, monitors: [], commands: [] }, 0)).toBeNull()
+  })
+
+  it('tells a session that worked on not to trust exit code -1', () => {
+    const note = restoreNote({ how: 'moved', busy: true, monitors: [], commands: [] }, 0)
+    expect(note).toContain('exit code -1')
+    expect(note).not.toContain('Start these again')
   })
 
   it('tells a session that was cut off to check its last step', () => {
@@ -125,5 +131,33 @@ describe('RestoreNotes', () => {
     const notes = new RestoreNotes(() => f)
     notes.add('s1', 'hello', 1)
     expect(notes.hookReply(evt('Stop'))).toEqual({ decision: 'block', reason: 'hello' })
+  })
+
+  it('costs no extra turn when it is only good to know', () => {
+    const f = file()
+    const notes = new RestoreNotes(() => f)
+    notes.add('s1', 'hello', 0, true, true)
+    expect(notes.hookReply(evt('Stop'))).toBeNull()
+    expect(notes.takePrompt('s1')).toBeNull()
+    expect(JSON.stringify(notes.hookReply(evt('PostToolUse')))).toContain('hello')
+    expect(notes.hookReply(evt('PostToolUse'))).toBeNull()
+  })
+})
+
+describe('exitCodeReply', () => {
+  const ended = (code: number, name = 'UserPromptSubmit'): HookEvent => ({
+    hook_event_name: name,
+    prompt: `<task-notification> <summary>Background command "x" completed (exit code ${code})</summary>`
+  })
+
+  it('explains a lost exit code to a moved session only', () => {
+    expect(JSON.stringify(exitCodeReply(ended(-1), true))).toContain('judge it by its output')
+    expect(exitCodeReply(ended(-1), false)).toBeNull()
+    expect(exitCodeReply(ended(1), true)).toBeNull()
+  })
+
+  it('leaves a prompt alone that only mentions one', () => {
+    const typed = { hook_event_name: 'UserPromptSubmit', prompt: 'why (exit code -1)?' }
+    expect(exitCodeReply(typed, true)).toBeNull()
   })
 })
