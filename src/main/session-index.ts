@@ -94,6 +94,12 @@ export class SessionIndex {
     this.scheduleSave()
   }
 
+  /** A /clear gave a session a new id: its process is still the moved one. */
+  keepMoved(from: string, to: string, now: number): void {
+    if (!this.records.get(from)?.moved) return
+    this.put({ ...(this.records.get(to) ?? blankRecord(to, now)), moved: true })
+  }
+
   /** The session goes on under a new id (moved to the background). */
   carryOver(from: string, to: string, now: number): void {
     const old = this.records.get(from) ?? blankRecord(from, now)

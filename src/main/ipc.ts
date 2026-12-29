@@ -537,6 +537,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     // the foreground session's /clear: its successor speaks for the tab from now on
     if (event.kind === 'session.switch' && typeof event.from === 'string') {
       status.switchSession(tabId, event.from, String(event.session_id))
+      sessionIndex.keepMoved(event.from, String(event.session_id), Date.now())
       return
     }
     // a /add-dir typed straight into Claude Code

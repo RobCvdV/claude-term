@@ -235,16 +235,13 @@ export class SessionNaming {
     t.sessionId = sessionId
     t.live = null
     t.wanted = null
-    if (!name) {
-      if (prev?.moved) this.deps.index.put({ ...this.record(sessionId), moved: true })
-      return null
-    }
+    if (!name) return null
     this.deps.index.put({
       ...blankRecord(sessionId, this.now()),
       name,
       lastSet: name,
       manual: prev?.manual ?? false,
-      moved: prev?.moved,
+      ...(prev?.moved ? { moved: true } : {}),
       ticket: prev?.ticket ?? null,
       branch: prev?.branch ?? null,
       folders: prev?.folders ?? []
