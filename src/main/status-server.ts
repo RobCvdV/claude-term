@@ -98,8 +98,8 @@ interface TabState {
   askedTool?: string | null
   /** unsent text in Claude Code's own prompt box */
   typing?: boolean
-  /** tool calls in flight by call id, the session's agents' included */
-  calls?: Map<string, string>
+  /** tool calls in flight by call id */
+  calls?: Map<string, { tool: string; agent: boolean }>
   monitors?: Map<string, MonitorRun>
   /** its session is being moved to the background: that ends the old one */
   moving?: boolean
@@ -215,10 +215,10 @@ export class StatusServer {
           reply()
           return
         }
-        const sessionId = (body as { session_id?: string }).session_id
+        const { session_id: sessionId, from } = body as { session_id?: string; from?: string }
         const target =
           url.searchParams.get('bg') === '1'
-            ? this.tabShowing(sessionId, url.pathname.startsWith('/mod/') ? tabId : null)
+            ? this.tabShowing([sessionId, from], url.pathname.startsWith('/mod/') ? tabId : null)
             : this.resolveTab(tabId, sessionId)
         // a background session no tab shows
         if (target === null) {
@@ -318,12 +318,11 @@ export class StatusServer {
   }
 
   /** The tab a background session is on, or `moving` while that tab's session is
-   *  on its way there. Its own tab id says where it was started, not where it is. */
-  private tabShowing(sessionId: string | undefined, moving: TabId | null): TabId | null {
-    if (sessionId) {
-      for (const [id, tab] of this.tabs) {
-        if (tab.status.sessionId === sessionId && !tab.left) return id
-      }
+   *  on its way there. Its own tab id says where it was started, not where it is.
+   *  `ids`: the session's id, and the one a /clear just ended. */
+  private tabShowing(ids: (string | undefined)[], moving: TabId | null): TabId | null {
+    for (const [id, tab] of this.tabs) {
+      if (tab.status.sessionId && ids.includes(tab.status.sessionId) && !tab.left) return id
     }
     return moving && this.tabs.get(moving)?.moving ? moving : null
   }
@@ -406,7 +405,7 @@ export class StatusServer {
   /** Whether the tab's session can be moved right now (see session-move.ts). */
   moveState(tabId: TabId): MoveState {
     const tab = this.tabs.get(tabId)
-    if (!tab) return { blocker: 'its tab is gone', permission: false, tools: [] }
+    if (!tab) return { blocker: 'its tab is gone', permission: false, tools: [], agentTools: [] }
     const asking = tab.status.activity === 'needs-attention'
     const permission = asking && !!tab.askedTool && !QUESTION_TOOLS.has(tab.askedTool)
     const blocker = permission
@@ -418,7 +417,13 @@ export class StatusServer {
           : tab.typing
             ? "there is unsent text in Claude's own prompt box"
             : null
-    return { blocker, permission, tools: [...(tab.calls?.values() ?? [])] }
+    const calls = [...(tab.calls?.values() ?? [])]
+    return {
+      blocker,
+      permission,
+      tools: calls.filter((c) => !c.agent).map((c) => c.tool),
+      agentTools: calls.filter((c) => c.agent).map((c) => c.tool)
+    }
   }
 
   /** The tab's session is about to move: its end is not the tab's. */
@@ -757,13 +762,13 @@ export class StatusServer {
     tabId: TabId,
     tool: string | null,
     detail: string | null = null,
-    callId: string | null = null
+    call: { id: string; agent: boolean } | null = null
   ): void {
     const tab = this.tabs.get(tabId)
-    if (tab && callId) {
+    if (tab && call) {
       tab.calls ??= new Map()
-      if (tool === null) tab.calls.delete(callId)
-      else tab.calls.set(callId, tool)
+      if (tool === null) tab.calls.delete(call.id)
+      else tab.calls.set(call.id, { tool, agent: call.agent })
     }
     const doing = tab?.status.doing
     if (!tab || !doing) return
@@ -1020,6 +1025,8 @@ export class StatusServer {
       if (own && Array.isArray(evt.background_tasks)) {
         tab.monitors = stillRunning(tab.monitors, evt.background_tasks)
       }
+      // an end the mod could not report
+      if (own) for (const [id, call] of tab.calls ?? []) if (!call.agent) tab.calls?.delete(id)
       tab.status.running = runningOf(true, tab.shellCommand ?? null, tab.background)
     }
     const next = map[name]

@@ -67,10 +67,17 @@ describe('when a session may be typed into', () => {
   })
 
   it('sees calls in flight until each has ended', () => {
-    server.markTool('t1', 'Bash', null, 'a')
-    server.markTool('t1', 'Read', null, 'b')
-    server.markTool('t1', null, null, 'a')
-    expect(server.moveState('t1').tools).toEqual(['Read'])
+    server.markTool('t1', 'Bash', null, { id: 'a', agent: false })
+    server.markTool('t1', 'Read', null, { id: 'b', agent: false })
+    server.markTool('t1', 'Grep', null, { id: 'c', agent: true })
+    server.markTool('t1', null, null, { id: 'a', agent: false })
+    expect(server.moveState('t1')).toMatchObject({ tools: ['Read'], agentTools: ['Grep'] })
+  })
+
+  it('forgets a call whose end was never reported once the turn is over', async () => {
+    server.markTool('t1', 'Read', null, { id: 'a', agent: false })
+    await hook('Stop', { background_tasks: [] })
+    expect(server.moveState('t1').tools).toEqual([])
   })
 
   it('leaves unsent text in the prompt box alone', () => {
@@ -115,6 +122,13 @@ describe('reports of background sessions', () => {
     await post('/statusline', line('other'), 't1', true)
     expect(server.snapshot('t2')?.payload).toMatchObject({ session_name: 'name other' })
     expect(server.snapshot('t1')?.payload).toBeNull()
+  })
+
+  it('still reach their tab after a /clear gave the session a new id', async () => {
+    const seen: string[] = []
+    server.onModEvent = (tabId, e) => seen.push(`${tabId} ${e.kind}`)
+    await post('/mod', { kind: 'session.switch', session_id: 'new', from: 'old' }, 't9', true)
+    expect(seen).toEqual(['t1 session.switch'])
   })
 
   it('do not take over the tab they were started from', async () => {

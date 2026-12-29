@@ -47,7 +47,7 @@ export function restoreNote(c: CutOff, now: number): string | null {
   if (stopped.length === 0 && (c.how === 'moved' || !c.busy)) return null
   const parts = [
     c.how === 'moved'
-      ? 'claude-term restarted for an update and moved this session to the background, where it kept running.'
+      ? 'claude-term moved this session to the background for an update; it keeps running there.'
       : `claude-term restarted for an update, which stopped this session${c.busy ? ' in the middle of its work' : ''}.`
   ]
   if (stopped.length > 0) {

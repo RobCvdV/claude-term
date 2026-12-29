@@ -248,6 +248,9 @@ export interface AppServices {
 /** An idle session's mod asks for its note by itself, usually within a second. */
 const NOTE_WAIT_MS = 12_000
 
+const toolCall = (event: Record<string, unknown>): { id: string; agent: boolean } | null =>
+  typeof event.id === 'string' ? { id: event.id, agent: event.agent === true } : null
+
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 export function createServices(windows: TerminalWindows): AppServices {
@@ -571,10 +574,9 @@ export function createServices(windows: TerminalWindows): AppServices {
         tabId,
         String(event.tool ?? ''),
         typeof event.detail === 'string' ? event.detail : null,
-        typeof event.id === 'string' ? event.id : null
+        toolCall(event)
       )
-    else if (event.kind === 'tool.end')
-      status.markTool(tabId, null, null, typeof event.id === 'string' ? event.id : null)
+    else if (event.kind === 'tool.end') status.markTool(tabId, null, null, toolCall(event))
     else if (event.kind === 'task.end') status.markTaskEnded(tabId, String(event.id ?? ''))
   }
   status.onModRequest = (tabId, action, body) =>

@@ -431,8 +431,13 @@ export const register: Register = (on) => {
     const input = { ...(e as unknown as Record<string, unknown>) }
     for (const reserved of ['tool', 'tool_use_id', 'agentId', 'requestMeta']) delete input[reserved]
     const toolName = e.tool
-    const callId = (e as unknown as { tool_use_id?: unknown }).tool_use_id
-    await report($, 'tool.start', { tool: toolName, detail: callDetail(input), id: callId })
+    const { tool_use_id: callId, agentId } = e as unknown as Record<string, unknown>
+    await report($, 'tool.start', {
+      tool: toolName,
+      detail: callDetail(input),
+      id: callId,
+      agent: Boolean(agentId)
+    })
     let r: Awaited<ReturnType<typeof next>>
     try {
       r = await next(e)

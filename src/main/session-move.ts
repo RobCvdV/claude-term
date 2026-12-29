@@ -7,8 +7,10 @@ export interface MoveState {
   blocker: string | null
   /** a permission prompt is open: it moves along and is asked again */
   permission: boolean
-  /** tool calls in flight, its subagents' included */
+  /** its own tool calls in flight */
   tools: string[]
+  /** its subagents' */
+  agentTools: string[]
 }
 
 export interface MoveDeps {
@@ -33,6 +35,8 @@ const CTRL_B_AGAIN_MS = 2_000
 /** a dialog reported open this long is no leftover of one just closed */
 const BLOCKER_SETTLE_MS = 1_000
 const GAP_WAIT_MS = 60_000
+/** with several subagents there may never be a moment without any call */
+const AGENT_GAP_WAIT_MS = 20_000
 const MOVE_WAIT_MS = 20_000
 const POLL_MS = 50
 /** lets the TUI take the paste in before Enter */
@@ -46,7 +50,7 @@ const DONE = /backgrounded·([0-9a-f]{8})/g
  * Wait until no tool call is in flight: a call cut off by the move is lost, and
  * Claude then runs a command again. Returns why it can't be, or null.
  */
-async function untilBetweenCalls(tabId: TabId, d: MoveDeps, until: number): Promise<string | null> {
+async function untilBetweenCalls(tabId: TabId, d: MoveDeps, start: number): Promise<string | null> {
   let ctrlB = -Infinity
   let blockedSince: number | null = null
   for (;;) {
@@ -57,9 +61,16 @@ async function untilBetweenCalls(tabId: TabId, d: MoveDeps, until: number): Prom
       if (d.now() - blockedSince >= BLOCKER_SETTLE_MS) return s.blocker
     } else {
       blockedSince = null
-      if (s.tools.length === 0) return null
-      if (d.now() > until) return `it is in the middle of a ${s.tools[0]} call`
-      if (s.tools.every((t) => BACKGROUNDABLE.has(t)) && d.now() - ctrlB > CTRL_B_AGAIN_MS) {
+      const waited = d.now() - start
+      if (s.tools.length === 0 && (s.agentTools.length === 0 || waited > AGENT_GAP_WAIT_MS)) {
+        return null
+      }
+      if (waited > GAP_WAIT_MS) return `it is in the middle of a ${s.tools[0]} call`
+      if (
+        s.tools.length > 0 &&
+        s.tools.every((t) => BACKGROUNDABLE.has(t)) &&
+        d.now() - ctrlB > CTRL_B_AGAIN_MS
+      ) {
         d.write(tabId, CTRL_B)
         ctrlB = d.now()
       }
@@ -70,9 +81,9 @@ async function untilBetweenCalls(tabId: TabId, d: MoveDeps, until: number): Prom
 
 /** Move a tab's session to the background with Claude Code's own `/bg`. */
 export async function moveToBackground(tabId: TabId, d: MoveDeps): Promise<MoveResult> {
-  const gapUntil = d.now() + GAP_WAIT_MS
+  const start = d.now()
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const why = await untilBetweenCalls(tabId, d, gapUntil)
+    const why = await untilBetweenCalls(tabId, d, start)
     if (why) return { ok: false, reason: why }
     const res = await tryMove(tabId, d)
     if (res !== 'again') return res

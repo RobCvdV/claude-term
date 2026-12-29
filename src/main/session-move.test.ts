@@ -3,7 +3,7 @@ import { moveToBackground, type MoveDeps, type MoveState } from './session-move'
 
 const JOB = '26b72922'
 const SESSION = '26b72922-1880-4e77-86b9-427aba0556e0'
-const free: MoveState = { blocker: null, permission: false, tools: [] }
+const free: MoveState = { blocker: null, permission: false, tools: [], agentTools: [] }
 
 /** A fake Claude Code on a fake clock; `onWrite` plays its side. */
 function fake(
@@ -90,6 +90,20 @@ describe('moveToBackground', () => {
     expect((await moveToBackground('t', f.deps)).ok).toBe(true)
   })
 
+  it('waits for its subagents, but not forever', async () => {
+    let at = 0
+    const f = fake(
+      () => ({ ...free, agentTools: ['Bash'] }),
+      (d, say, now) => {
+        at ||= now
+        if (d === '\r') say(DONE)
+      }
+    )
+    expect((await moveToBackground('t', f.deps)).ok).toBe(true)
+    expect(at).toBeGreaterThan(20_000)
+    expect(f.written).toEqual([PASTE, '\r'])
+  })
+
   it('gives up on a call that does not end, without typing', async () => {
     const f = fake(
       () => ({ ...free, tools: ['WebFetch'] }),
@@ -116,7 +130,7 @@ describe('moveToBackground', () => {
 
   it('moves a session with a permission prompt open, call in flight and all', async () => {
     const f = fake(
-      () => ({ blocker: null, permission: true, tools: ['Bash'] }),
+      () => ({ ...free, permission: true, tools: ['Bash'] }),
       (d, say) => d === '\r' && say(DONE)
     )
     expect((await moveToBackground('t', f.deps)).ok).toBe(true)
