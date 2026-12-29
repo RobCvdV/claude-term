@@ -68,6 +68,8 @@ git worktree add -q --detach "$work" "$sha"
 cd "$work"
 
 npm ci --no-audit --no-fund
+# skipped by an ignore-scripts=true in ~/.npmrc, and no terminal starts without it
+npm run postinstall
 # it installs itself on first use, which parallel tests do all at once
 npx --no install-electron
 npx eslint --max-warnings 0 .
@@ -79,6 +81,8 @@ APPLE_KEYCHAIN_PROFILE="$PROFILE" npx electron-builder --mac --publish never \
   "-c.extraMetadata.version=$version" -c.mac.notarize=true
 codesign --verify --deep --strict dist/mac-arm64/claude-term.app
 xcrun stapler validate -q dist/mac-arm64/claude-term.app
+ELECTRON_RUN_AS_NODE=1 dist/mac-arm64/claude-term.app/Contents/MacOS/claude-term \
+  scripts/check-terminal.mjs dist/mac-arm64/claude-term.app
 
 files=(
   "claude-term-$version.dmg" "claude-term-$version.dmg.blockmap"

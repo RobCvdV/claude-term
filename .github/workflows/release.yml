@@ -164,6 +164,8 @@ jobs:
                 echo "::warning::No MAC_CERTS secret set — building macOS UNSIGNED."
                 CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac "${COMMON[@]}"
               fi
+              ELECTRON_RUN_AS_NODE=1 dist/mac-arm64/claude-term.app/Contents/MacOS/claude-term \
+                scripts/check-terminal.mjs dist/mac-arm64/claude-term.app
               ;;
             win)
               npx electron-builder --win "${COMMON[@]}"
