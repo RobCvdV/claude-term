@@ -1,6 +1,7 @@
 import type { TabStatus } from '../../shared/types'
 import { folderTitle } from '../../shared/status-folders'
 import { sessionSubtitle } from '../../shared/session-ticket'
+import { workName } from '../../shared/project-colors'
 
 /** The small line under a tab's title: its ticket, else its branch. */
 export function tabSubtitle(status: TabStatus | null | undefined): string {
@@ -27,9 +28,15 @@ export function sessionTitle(status: TabStatus | null | undefined): string | nul
   return (status?.claudeActive && status.sessionName) || null
 }
 
-/** A tab's title when it has no session name and the user hasn't renamed it: a
- *  session's home folder while claude runs, otherwise the folder its shell is in. */
-export function autoTabTitle(status: TabStatus | null | undefined, shellCwd?: string): string {
+/** A tab's title when it has no session name and the user hasn't renamed it: "Work N"
+ *  outside the known projects, else a session's home folder while claude runs, otherwise
+ *  the folder its shell is in. */
+export function autoTabTitle(
+  status: TabStatus | null | undefined,
+  shellCwd?: string,
+  work?: number
+): string {
+  if (work) return workName(work)
   const dir = status?.claudeActive ? status.cwd : (shellCwd ?? status?.cwd ?? '')
   return folderTitle(dir)
 }

@@ -28,8 +28,6 @@ import type {
   PrInfo,
   ProjectChanges,
   ProjectDocs,
-  ProjectSettings,
-  ProjectSettingsPatch,
   RailAction,
   RailMenuRequest,
   RateForecast,
@@ -63,6 +61,7 @@ import type {
   WindowBoot
 } from '../shared/types'
 import type { FolderChip } from '../shared/status-folders'
+import type { TabLook } from '../shared/project-colors'
 import type { SessionMatch } from 'claude-term-protocol'
 
 export interface ClaudeTermApi {
@@ -78,8 +77,8 @@ export interface ClaudeTermApi {
     removedDirs?: string[],
     /** a setup command, then claude with this first prompt (with `resume`: sent to the resumed one) */
     launch?: TabLaunch,
-    /** `restore`: a saved tab comes back as it was, never asked about */
-    opts?: { restore?: boolean }
+    /** `restore`: a saved tab comes back as it was, never asked about; `work`: as this "Work N" */
+    opts?: { restore?: boolean; work?: { n: number; color?: string } }
   ): Promise<TabInfo | null>
   /** `remove`: its worktree goes too */
   closeTab(tabId: TabId, remove?: boolean): Promise<void>
@@ -231,11 +230,10 @@ export interface ClaudeTermApi {
   /** open a `path:line` the terminal printed, in the file window at that line.
    *  False when it resolves to nothing inside the tab's roots */
   openFileLink(tabId: TabId, raw: string): Promise<boolean>
-  /** this project's own claude-term settings (.claude/claude-term-settings.local.json) */
-  projectSettings(tabId: TabId): Promise<ProjectSettings>
-  /** merge a change into them; a null value removes that key. False when the
-   *  file is there but unparsable — it is not ours to overwrite blindly */
-  setProjectSettings(tabId: TabId, patch: ProjectSettingsPatch): Promise<boolean>
+  /** the tab's colour, and its number while it is "Work N" */
+  tabLook(tabId: TabId): Promise<TabLook>
+  /** `/ct-color`: a colour, `off` or `reset`; the look the tab has now */
+  setTabColor(tabId: TabId, color: string): Promise<TabLook>
   /** everything that differs from HEAD, with the current turn's files marked */
   gitChanges(tabId: TabId): Promise<ProjectChanges>
   /** a file's committed text — the left side of the diff. Null when HEAD has
@@ -449,8 +447,8 @@ const api: ClaudeTermApi = {
   openDocsWindow: (tabId, group, title, target) =>
     ipcRenderer.send('docs:openWindow', tabId, group, title, target),
   openFileLink: (tabId, raw) => ipcRenderer.invoke('file:openLink', tabId, raw),
-  projectSettings: (tabId) => ipcRenderer.invoke('project:settings', tabId),
-  setProjectSettings: (tabId, patch) => ipcRenderer.invoke('project:setSettings', tabId, patch),
+  tabLook: (tabId) => ipcRenderer.invoke('tab:look', tabId),
+  setTabColor: (tabId, color) => ipcRenderer.invoke('tab:setColor', tabId, color),
   gitChanges: (tabId) => ipcRenderer.invoke('git:changes', tabId),
   gitFileAtHead: (tabId, path) => ipcRenderer.invoke('git:fileAtHead', tabId, path),
   revertTurn: (tabId, depth) => ipcRenderer.invoke('git:revertTurn', tabId, depth),

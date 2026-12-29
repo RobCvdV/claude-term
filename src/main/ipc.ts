@@ -159,6 +159,7 @@ import { parseRemote, type RepoRef } from '../shared/repo-links'
 import { summonClaudia } from './claudia'
 import { blankRecord, SessionIndex } from './session-index'
 import { SessionNaming } from './session-naming'
+import { repoOf, TabLooks } from './tab-looks'
 import { FolderGuard, mergeReplies } from './folder-clash'
 import { addSessionWorktree, askClash, isClean } from './folder-clash-actions'
 import { transcriptPathFor } from './session-home'
@@ -171,8 +172,6 @@ import type {
   PrGroup,
   PrInfo,
   ProjectChanges,
-  ProjectSettings,
-  ProjectSettingsPatch,
   RepoDownloads,
   RevertResult,
   StartTicketResult,
@@ -687,6 +686,13 @@ export function registerIpc(
     if (agentWarmup) await agentWarmup
   }
 
+  const looks = new TabLooks({
+    cwdOf: (tabId) => status.getCwd(tabId),
+    repoOf,
+    overrides: () => appSettings().projectColors,
+    setOverrides: (projectColors) => void setAppSettings({ projectColors })
+  })
+
   ipcMain.handle(
     'tab:create',
     async (
@@ -696,7 +702,7 @@ export function registerIpc(
       addedDirs?: string[],
       removedDirs?: string[],
       launch?: TabLaunch,
-      opts?: { restore?: boolean }
+      opts?: { restore?: boolean; work?: { n: number; color?: string } }
     ): Promise<TabInfo | null> => {
       // a persisted cwd may no longer exist — fall back to home rather than fail
       let dir = cwd && existsSync(cwd) ? cwd : homedir()
@@ -777,6 +783,7 @@ export function registerIpc(
       // or statusline added_dirs, so this is their only way into the UI
       const seeded = [...new Set([...(addedDirs ?? []), ...extraFolders(dir)])]
       status.registerTab(tabId, dir, seeded.filter(existsSync), homeUnclaimed, removedDirs ?? [])
+      if (opts?.work) looks.restore(tabId, opts.work)
       arrived(dir)
       if (target) {
         const revive = target
@@ -863,6 +870,7 @@ export function registerIpc(
       status.removeTab(tabId)
       services.naming.removeTab(tabId)
       services.guard.closed(tabId)
+      looks.forget(tabId)
     },
     forgetCheckpoints: (tabId) => checkpoints.forget(tabId)
   }
@@ -1439,18 +1447,8 @@ export function registerIpc(
     if (!cwd) return Promise.resolve({ matches: [], truncated: false, skippedLarge: 0 })
     return searchContents([cwd, ...addedDirs], query, () => latestGrep.get(tabId) !== n)
   })
-  // The app's own settings for the tab's project, kept with the project.
-  ipcMain.handle('project:settings', (_e, tabId: TabId): ProjectSettings => {
-    const { cwd } = rootsFor(tabId)
-    return cwd ? readProjectSettings(cwd) : {}
-  })
-  ipcMain.handle(
-    'project:setSettings',
-    (_e, tabId: TabId, patch: ProjectSettingsPatch): boolean => {
-      const { cwd } = rootsFor(tabId)
-      return cwd ? writeProjectSettings(cwd, patch) : false
-    }
-  )
+  ipcMain.handle('tab:look', (_e, tabId: TabId) => looks.look(tabId))
+  ipcMain.handle('tab:setColor', (_e, tabId: TabId, color: string) => looks.setColor(tabId, color))
 
   /** The checkpoint a turn can be undone to, matched on when the turn started. */
   const checkpointFor = (tabId: TabId, step: TurnStep): Checkpoint | null => {

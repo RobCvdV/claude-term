@@ -51,8 +51,13 @@ You need the `claude` CLI on your `PATH`.
 - A tab shows its session's name: 2–3 words the session picks for its work when it starts, picks
   up a ticket or changes branch, with the ticket (else the branch) underneath. The same name shows
   in Claude Code, claude.ai, the phone and Claudia. Rename it from the tab's right-click menu or
-  with `/rename`; your name stays until new work starts. A plain terminal is named after its folder.
-  Tint a tab with `/ct-color`.
+  with `/rename`; your name stays until new work starts. A plain terminal in a known project is
+  named after its folder.
+- A tab gets its project's colour by itself, the same in every checkout and worktree of that repo.
+  Other work is called **Work 1**, **Work 2**, … until its session has a name, in a random colour.
+  `/ct-color <name|#rrggbb|off|reset>` changes the colour of the whole project (kept as
+  `projectColors` in the app's `app-settings.json`; the defaults are in
+  `src/shared/project-colors.ts`), or of one tab and its folder for other work.
 - One writing session per folder: a session that starts where another one writes waits until you
   go to that tab, move it into a new worktree, or start it read-only; an `/add-dir`'d folder another
   session writes in waits until you use it read-only or drop it (`/ct-remove-dir`). The status bar's
@@ -92,7 +97,7 @@ Settings (or ⌘K → **Use the prompt box**) for an editor under the terminal:
 
   | Command          | What it does                                                                    |
   | ---------------- | ------------------------------------------------------------------------------- |
-  | `/ct-color`      | tint the tab (`/ct-color orange`)                                               |
+  | `/ct-color`      | tint the tab, or its whole project (`/ct-color orange`)                         |
   | `/ct-switch`     | switch to a local branch; the session names its new work at the next prompt     |
   | `/ct-npm`        | list the project's npm scripts; `Enter` runs one, `Tab` lets you add args       |
   | `/ct-add-file`   | create a file (`/ct-add-file docs/plan.md`) and open it in the file window      |
