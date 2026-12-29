@@ -1,19 +1,18 @@
 #!/usr/bin/env bash
 # Releases claude-term from this Mac, as the Release workflow does: the checks, the
 # next version from the conventional commits on origin/main, a signed and notarized
-# Mac build, the Windows and Linux builds, and one published GitHub release.
+# Mac build, and a published GitHub release.
 #
 #   scripts/release-local.sh               release origin/main
 #   scripts/release-local.sh --dry-run     only say which version it would be
 #   scripts/release-local.sh --build-only  build HEAD into dist/release, publish nothing
 #
-# Needs the Developer ID Application certificate in the keychain, Docker (Linux), Wine
-# (Windows), `gh` with write access, and notarization credentials, stored once with:
+# Needs the Developer ID Application certificate in the keychain, `gh` with write
+# access, and notarization credentials, stored once with:
 #   xcrun notarytool store-credentials claudia-notary --apple-id <you> --team-id A42SG7SSPP
 set -euo pipefail
 
 PROFILE="${APPLE_KEYCHAIN_PROFILE:-claudia-notary}"
-LINUX_IMAGE=ghcr.io/electron-userland/builder:24
 dry=false
 publish=true
 for arg in "$@"; do
@@ -58,24 +57,14 @@ if $publish && [ "$(gh release view "$tag" --json isDraft -q .isDraft 2>/dev/nul
   exit 1
 fi
 
-started_docker=false
-if ! docker info >/dev/null 2>&1; then
-  docker desktop start >/dev/null
-  started_docker=true
-fi
-
-# clean checkouts of exactly that commit, whatever state this one is in
+# a clean checkout of exactly that commit, whatever state this one is in
 work=$(mktemp -d)
-linux=$(mktemp -d)
 cleanup() {
   cd "$repo"
   git -C "$repo" worktree remove --force "$work" >/dev/null 2>&1 || true
-  rm -rf "$linux"
-  if $started_docker; then docker desktop stop >/dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
 git worktree add -q --detach "$work" "$sha"
-git archive "$sha" | tar -x -C "$linux"
 cd "$work"
 
 npm ci --no-audit --no-fund
@@ -86,42 +75,22 @@ npx prettier --check .
 npx vitest run
 npm run build
 
-args=(--publish never "-c.extraMetadata.version=$version")
-
-# node-pty has no Linux prebuild, so it is compiled there
-cp -R out "$linux/out"
-docker run --rm --platform linux/amd64 -v "$linux:/project" -w /project \
-  -v claude-term-release-cache:/root/.cache -v claude-term-release-npm:/root/.npm \
-  "$LINUX_IMAGE" /bin/bash -c \
-  'npm ci --no-audit --no-fund && npx electron-builder --linux --x64 "$@"' _ "${args[@]}" \
-  >"$linux/build.log" 2>&1 &
-linux_build=$!
-
-APPLE_KEYCHAIN_PROFILE="$PROFILE" npx electron-builder --mac "${args[@]}" -c.mac.notarize=true
+APPLE_KEYCHAIN_PROFILE="$PROFILE" npx electron-builder --mac --publish never \
+  "-c.extraMetadata.version=$version" -c.mac.notarize=true
 codesign --verify --deep --strict dist/mac-arm64/claude-term.app
 xcrun stapler validate -q dist/mac-arm64/claude-term.app
-
-# built for this Mac; Windows takes node-pty's own prebuild
-rm -rf node_modules/node-pty/build
-CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --win --x64 "${args[@]}"
-
-wait "$linux_build" || { tail -40 "$linux/build.log" >&2; exit 1; }
 
 files=(
   "claude-term-$version.dmg" "claude-term-$version.dmg.blockmap"
   "claude-term-$version-arm64-mac.zip" "claude-term-$version-arm64-mac.zip.blockmap"
-  "claude-term-$version-setup.exe" "claude-term-$version-setup.exe.blockmap"
-  "claude-term-$version.AppImage" "claude-term_${version}_amd64.deb"
-  latest-mac.yml latest.yml latest-linux.yml
+  latest-mac.yml
 )
 out="$repo/dist/release"
 rm -rf "$out"
 mkdir -p "$out"
 for f in "${files[@]}"; do
-  src="dist/$f"
-  [ -s "$src" ] || src="$linux/dist/$f"
-  [ -s "$src" ] || { echo "missing $f" >&2; exit 1; }
-  cp "$src" "$out/"
+  [ -s "dist/$f" ] || { echo "missing $f" >&2; exit 1; }
+  cp "dist/$f" "$out/"
 done
 if ! $publish; then
   echo "Built $tag in $out; nothing published."

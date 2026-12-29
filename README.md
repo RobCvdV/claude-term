@@ -37,9 +37,9 @@ integrations are tuned for MendriX work (MTX tickets).
 ## Install
 
 Download the latest build from
-[Releases](https://github.com/RobCvdV/claude-term/releases/latest): `.dmg` (macOS), `.exe`
-(Windows) or `.AppImage` (Linux). Packaged builds check for updates in the background and offer
-to install them.
+[Releases](https://github.com/RobCvdV/claude-term/releases/latest): a `.dmg` for macOS (Apple
+silicon). Windows and Linux builds are paused. Packaged builds check for updates in the background
+and offer to install them.
 
 You need the `claude` CLI on your `PATH`.
 
