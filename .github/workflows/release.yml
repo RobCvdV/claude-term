@@ -1,6 +1,7 @@
 name: Release
 
-# Build and publish to the GitHub Releases page on every push to main.
+# Checks every pull request. Releases are built with scripts/release-local.sh; started
+# by hand, this builds and publishes the same release on GitHub instead.
 # Versioning is fully automatic from conventional-commit messages — feat → minor,
 # fix → patch (BREAKING CHANGE → major) — so no version is ever edited in repo
 # files. The computed version is injected into the build via electron-builder's
@@ -10,13 +11,12 @@ name: Release
 # across platforms:
 #   quality → lint + format + typecheck + tests; everything below is gated on it
 #   version → compute the next semver ONCE and pre-create the draft release
-#   build   → matrix (macOS arm64 / Windows / Linux); each uploads its own
-#             artifacts into the SAME pre-created draft
+#   build   → matrix, macOS arm64 only for now (the win and linux legs of the build
+#             script are kept); uploads into the pre-created draft
 #   publish → after all builds succeed, sanity-check, flip the draft public
 #             (this mints the git tag), then prune blockmap-only leftovers
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
   # Every pull request, whatever it targets: a stacked PR based on another
   # branch is exactly the one that would otherwise merge ungated.
   pull_request:
@@ -68,7 +68,7 @@ jobs:
   # one (all downstream jobs are gated on the version output).
   version:
     needs: quality
-    if: github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.new_version }}
@@ -115,10 +115,6 @@ jobs:
         include:
           - os: macos-15
             platform: mac
-          - os: windows-latest
-            platform: win
-          - os: ubuntu-latest
-            platform: linux
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -198,7 +194,7 @@ jobs:
         run: |
           V="v${{ needs.version.outputs.version }}"
           names=$(gh release view "$V" -R "$REPO" --json assets --jq '.assets[].name')
-          for pat in '\.dmg$' '\.exe$' '\.AppImage$'; do
+          for pat in '\.dmg$'; do
             echo "$names" | grep -q "$pat" || {
               echo "::error::draft $V is missing an asset matching /$pat/ — refusing to publish"
               echo "assets present:"; echo "$names"
@@ -229,4 +225,4 @@ jobs:
           done
 
       - name: Summary
-        run: echo "Released v${{ needs.version.outputs.version }} (macOS + Windows + Linux) to GitHub Releases." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Released v${{ needs.version.outputs.version }} (macOS) to GitHub Releases." >> "$GITHUB_STEP_SUMMARY"

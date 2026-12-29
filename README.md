@@ -37,9 +37,9 @@ integrations are tuned for MendriX work (MTX tickets).
 ## Install
 
 Download the latest build from
-[Releases](https://github.com/RobCvdV/claude-term/releases/latest): `.dmg` (macOS), `.exe`
-(Windows) or `.AppImage` (Linux). Packaged builds check for updates in the background and offer
-to install them.
+[Releases](https://github.com/RobCvdV/claude-term/releases/latest): a `.dmg` for macOS (Apple
+silicon). Windows and Linux builds are paused. Packaged builds check for updates in the background
+and offer to install them.
 
 You need the `claude` CLI on your `PATH`.
 
@@ -469,8 +469,8 @@ npm run build:mac    # packaged app via electron-builder (also build:win, build:
 
 - `scripts/dev-instance.sh` and `scripts/cdp.mjs` start an isolated dev instance and drive it
   over CDP — used to check UI changes in a real build.
-- Every push to `main` builds and publishes a release. The version comes from the commit
-  messages: `fix:` → patch, `feat:` → minor, `BREAKING CHANGE` → major.
+- `scripts/release-local.sh` builds and publishes a release of `main` from this Mac, signed and
+  notarized; `--build-only` publishes nothing. The version comes from the commit messages: `fix:` → patch, `feat:` → minor, `BREAKING CHANGE` → major.
 
 ## Where things are stored
 

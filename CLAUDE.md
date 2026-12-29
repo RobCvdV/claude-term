@@ -3,6 +3,13 @@
 Personal Electron wrapper around the Claude Code CLI (tabs, Monaco prompt box,
 app-rendered statusline, file window). Not a MendriX product repo.
 
+## Releases are built on this Mac, not on GitHub
+
+A merge to `main` releases nothing. When a release is wanted, run
+`scripts/release-local.sh`: it does what `.github/workflows/release.yml` would do,
+signing and notarizing included. Start that workflow by hand only when the user asks.
+Change the two together.
+
 ## Keyboard shortcuts are documented in five places — keep them in sync
 
 Whenever a change adds, removes or rebinds a key (window-level handler in
