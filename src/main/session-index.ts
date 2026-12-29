@@ -12,6 +12,8 @@ export interface SessionRecord {
   manual: boolean
   /** the last name claude-term gave Claude; a different one was set elsewhere */
   lastSet: string | null
+  /** chosen, but Claude Code gets it only with the next prompt */
+  wanted?: string
   ticket: SessionTicket | null
   branch: string | null
   /** every folder it worked in, its own first */
@@ -19,6 +21,10 @@ export interface SessionRecord {
   lastActive: number
   /** started read-only, so it may share a folder with a writing session */
   readOnly?: boolean
+  /** claude-term moved it to the background for an update, so it is still its tab's own */
+  moved?: boolean
+  /** a moved session's title from Claude Code itself, which it reports only when it works */
+  title?: string
 }
 
 const MAX_RECORDS = 3000
@@ -86,6 +92,19 @@ export class SessionIndex {
     if (old && JSON.stringify(old) === JSON.stringify(rec)) return
     this.records.set(rec.sessionId, rec)
     this.scheduleSave()
+  }
+
+  /** A /clear gave a session a new id: its process is still the moved one. */
+  keepMoved(from: string, to: string, now: number): void {
+    if (!this.records.get(from)?.moved) return
+    this.put({ ...(this.records.get(to) ?? blankRecord(to, now)), moved: true })
+  }
+
+  /** The session goes on under a new id (moved to the background). */
+  carryOver(from: string, to: string, now: number): void {
+    const old = this.records.get(from) ?? blankRecord(from, now)
+    this.records.delete(from)
+    this.put({ ...old, sessionId: to, lastActive: now, moved: true })
   }
 
   flush(): void {

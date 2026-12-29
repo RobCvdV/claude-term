@@ -63,7 +63,11 @@ async function report($: Engine, kind: string, data: object = {}): Promise<void>
   await currentId($)
   const body = JSON.stringify({ kind, session_id: sessionId, ...data })
   try {
-    await within($, 500, $.http.fetch(endpoint, { method: 'POST', body }))
+    const r = await within($, 500, $.http.fetch(endpoint, { method: 'POST', body }))
+    if (r === 'timeout') return
+    const { prompt } = JSON.parse(r.text) as { prompt?: unknown }
+    // not awaited: it only starts once the session is idle
+    if (typeof prompt === 'string') void $.prompt.submit({ text: prompt }).catch(() => {})
   } catch {
     // claude-term gone or restarting: drop the event
   }
@@ -273,14 +277,16 @@ async function registerNameTool($: Engine): Promise<void> {
 export const register: Register = (on) => {
   on('session.start', async ($, e, next) => {
     const r = await next(e)
-    const [port, tab, token] = await Promise.all([
+    const [port, tab, token, job] = await Promise.all([
       $.env.get('CLAUDE_TERM_PORT'),
       $.env.get('CLAUDE_TERM_TAB_ID'),
-      $.env.get('CLAUDE_TERM_TOKEN')
+      $.env.get('CLAUDE_TERM_TOKEN'),
+      $.env.get('CLAUDE_JOB_DIR')
     ])
     if (port && tab && token) {
-      endpoint = `http://127.0.0.1:${port}/mod?tab=${tab}&token=${token}`
-      requests = { base: `http://127.0.0.1:${port}`, query: `tab=${tab}&token=${token}` }
+      const query = `tab=${tab}&token=${token}${job ? '&bg=1' : ''}`
+      endpoint = `http://127.0.0.1:${port}/mod?${query}`
+      requests = { base: `http://127.0.0.1:${port}`, query }
     }
     sessionId = String(await $.session.id())
     await report($, 'session.start')
@@ -425,12 +431,18 @@ export const register: Register = (on) => {
     const input = { ...(e as unknown as Record<string, unknown>) }
     for (const reserved of ['tool', 'tool_use_id', 'agentId', 'requestMeta']) delete input[reserved]
     const toolName = e.tool
-    await report($, 'tool.start', { tool: toolName, detail: callDetail(input) })
+    const { tool_use_id: callId, agentId } = e as unknown as Record<string, unknown>
+    await report($, 'tool.start', {
+      tool: toolName,
+      detail: callDetail(input),
+      id: callId,
+      agent: Boolean(agentId)
+    })
     let r: Awaited<ReturnType<typeof next>>
     try {
       r = await next(e)
     } finally {
-      await report($, 'tool.end')
+      await report($, 'tool.end', { id: callId })
     }
     if (!isExpired(r)) return r
     const question = `Allow ${describeCall(toolName, input)}?`

@@ -182,16 +182,38 @@ export async function resolveRevive(sessionId: string, projectsDir?: string): Pr
  * running as a background agent. The daemon is demonstrably up by then (it just
  * refused us), so ask it first and fall back to the on-disk job records.
  */
-/** Current daemon state of a job (~/.claude/jobs/<jobId>/state.json). */
-export function readJobState(
+/** What the daemon says of a job (~/.claude/jobs/<jobId>/state.json); null when unknown. */
+export function readJob(
   jobId: string,
+  jobsDir = join(claudeConfigDir(), 'jobs')
+): { state: string | null; tempo: string | null } | null {
+  try {
+    const job = JSON.parse(readFileSync(join(jobsDir, jobId, 'state.json'), 'utf8')) as {
+      state?: unknown
+      tempo?: unknown
+    }
+    return {
+      state: typeof job.state === 'string' ? job.state : null,
+      tempo: typeof job.tempo === 'string' ? job.tempo : null
+    }
+  } catch {
+    return null
+  }
+}
+
+/** The session of a job made at or after `since`; null when there is no such job. */
+export function jobSessionSince(
+  jobId: string,
+  since: number,
   jobsDir = join(claudeConfigDir(), 'jobs')
 ): string | null {
   try {
-    const state = JSON.parse(readFileSync(join(jobsDir, jobId, 'state.json'), 'utf8')) as {
-      state?: unknown
+    const job = JSON.parse(readFileSync(join(jobsDir, jobId, 'state.json'), 'utf8')) as {
+      sessionId?: unknown
+      createdAt?: unknown
     }
-    return typeof state.state === 'string' ? state.state : null
+    if (typeof job.sessionId !== 'string' || typeof job.createdAt !== 'string') return null
+    return Date.parse(job.createdAt) >= since ? job.sessionId : null
   } catch {
     return null
   }

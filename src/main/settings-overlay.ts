@@ -146,6 +146,12 @@ export function buildSettingsOverlay(
     // and the statusLine command string is executed through a shell
     statusLine: { type: 'command', command: `'${installForwarder()}'` },
     hooks: buildHooks(hookUrl),
+    // a session moved to the background loses the tab's env, but keeps its settings
+    env: {
+      CLAUDE_TERM_TAB_ID: tabId,
+      CLAUDE_TERM_PORT: String(port),
+      CLAUDE_TERM_TOKEN: token
+    },
     // Claude Code adds the shared originals by itself: its own copies come beside them
     ...(set?.copies.length
       ? {

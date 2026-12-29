@@ -253,6 +253,31 @@ body {
   filter: brightness(1.08);
 }
 
+.update-progress {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 55%);
+  outline: none;
+}
+
+.update-progress > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 24px;
+  border-radius: 8px;
+  background: var(--bg-raised);
+  color: var(--fg);
+}
+
+.update-progress span {
+  color: var(--fg-dim);
+}
+
 .dot {
   width: 8px;
   height: 8px;

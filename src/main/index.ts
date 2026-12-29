@@ -225,7 +225,9 @@ function makeWindow(bounds: WindowBounds | undefined): BrowserWindow {
 /** The windows of the saved session; a dev build or a dev cwd override opens just one fresh tab. */
 function openStartupWindows(saved: ReturnType<IpcHandles['loadSession']>): void {
   const cwd = process.env.CLAUDE_TERM_DEFAULT_CWD ?? null
-  const restore = cwd || !app.isPackaged ? [] : windowsOf(saved).filter((w) => w.tabs.length > 0)
+  const rehearsing = !!process.env.CLAUDE_TERM_REHEARSE_UPDATE
+  const restore =
+    !rehearsing && (cwd || !app.isPackaged) ? [] : windowsOf(saved).filter((w) => w.tabs.length > 0)
   if (restore.length === 0) {
     windows.create({ mode: 'fresh', cwd })
     return
@@ -451,7 +453,15 @@ app.whenReady().then(async () => {
   // install quits + relaunches; the normal session restore reopens the tabs and
   // resumes/reattaches their Claude sessions.
   setupUpdater((version) => windows.broadcast('update:downloaded', version))
-  ipcMain.handle('update:install', () => installUpdate(frontWindow, prepareUpdateQuit))
+  ipcMain.handle('update:install', async () => {
+    // a dev build has nothing to install: rehearse the restart up to the quit
+    if (!app.isPackaged && process.env.CLAUDE_TERM_REHEARSE_UPDATE) {
+      const go = await prepareUpdateQuit()
+      if (go) app.quit()
+      return go
+    }
+    return installUpdate(frontWindow, prepareUpdateQuit)
+  })
 
   // Native menu with a manual "Check for Updates…" item (app menu on macOS,
   // Help menu elsewhere) alongside the standard Edit/View/Window roles.
@@ -493,10 +503,37 @@ app.whenReady().then(async () => {
 // autoUpdater.quitAndInstall — its quit must not be preventDefault'ed, or the
 // staged install can be dropped.
 let updateQuit = false
-async function prepareUpdateQuit(): Promise<void> {
+/** Resolves whether the restart may go on: false when the developer chose to wait. */
+async function prepareUpdateQuit(): Promise<boolean> {
+  if (!(await services.handOver(confirmCutOff))) return false
   updateQuit = true
   windows.quitting = true
   await shutdown()
+  return true
+}
+
+/** Some sessions can't go on through the restart: cut them off, or wait? */
+async function confirmCutOff(stuck: { name: string; reason: string }[]): Promise<boolean> {
+  const rehearsal = process.env.CLAUDE_TERM_REHEARSE_UPDATE
+  if (rehearsal) {
+    console.warn('sessions that would be cut off:', JSON.stringify(stuck))
+    return rehearsal === 'anyway'
+  }
+  const n = stuck.length
+  const opts: Electron.MessageBoxOptions = {
+    type: 'warning',
+    buttons: ['Restart Anyway', 'Later'],
+    defaultId: 1,
+    cancelId: 1,
+    message: `${n} session${n > 1 ? 's' : ''} can't keep working through the restart.`,
+    detail:
+      stuck.map((s) => `• ${s.name}: ${s.reason}`).join('\n') +
+      `\n\n“Restart Anyway” stops ${n > 1 ? 'them' : 'it'}; after the restart ` +
+      `${n > 1 ? 'they pick up' : 'it picks up'} where ${n > 1 ? 'they' : 'it'} left off.`
+  }
+  const win = frontWindow()
+  const { response } = await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))
+  return response === 0
 }
 
 let quitConfirmed = false

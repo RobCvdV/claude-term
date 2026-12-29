@@ -272,7 +272,7 @@ export function TabBar({
         <button
           className="update-pill"
           onClick={onInstallUpdate}
-          title={`Update ${updateVersion} downloaded — click to restart & install`}
+          title={`Update ${updateVersion} downloaded — click to restart & install; working sessions keep going`}
         >
           ⬆ Update {updateVersion}
         </button>

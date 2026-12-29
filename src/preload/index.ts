@@ -347,6 +347,8 @@ export interface ClaudeTermApi {
   /** the update that is downloaded and ready to install, or null when a newer
    *  release superseded it (re-fires with the newer one once that downloads) */
   onUpdateDownloaded(cb: (version: string | null) => void): () => void
+  /** what claude-term is doing before an update's restart; null when it is over */
+  onUpdateProgress(cb: (text: string | null) => void): () => void
   /** re-check the feed, then ask to restart & install; true if starting */
   installUpdate(): Promise<boolean>
 }
@@ -516,6 +518,7 @@ const api: ClaudeTermApi = {
   onAttention: (cb) => subscribe('tab:attention', cb),
   onUiKeys: (cb) => subscribe('tab:uiKeys', cb),
   onUpdateDownloaded: (cb) => subscribe('update:downloaded', cb),
+  onUpdateProgress: (cb) => subscribe('update:progress', cb),
   installUpdate: () => ipcRenderer.invoke('update:install')
 }
 

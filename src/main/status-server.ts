@@ -2,7 +2,7 @@ import { createServer, Server } from 'http'
 import { randomBytes } from 'crypto'
 import { execFile } from 'child_process'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'fs'
-import { join } from 'path'
+import { basename, join } from 'path'
 import type {
   ActivityState,
   CiInfo,
@@ -20,10 +20,20 @@ import { isTrunkBranch, parseRemote } from '../shared/repo-links'
 import { statusFolders } from '../shared/status-folders'
 import { branchPullRequest } from './pr-links'
 import { ticketStatus } from './ticket-status'
-import { backgroundWork, runningOf, scheduledWakeup, wakeupWork, type Wakeup } from './running-work'
+import {
+  backgroundWork,
+  runningOf,
+  scheduledWakeup,
+  startedMonitor,
+  stillRunning,
+  wakeupWork,
+  type Wakeup
+} from './running-work'
 import { attachedActivity } from './attached-activity'
 import { transcriptPathFor } from './session-home'
-import { readJobState } from './agents'
+import { readJob } from './agents'
+import type { MonitorRun } from './restore-notes'
+import type { MoveState } from './session-move'
 import { extraFolders } from './worktree-set'
 import type { ParkedResponse } from './companion/parked-prompts'
 
@@ -41,6 +51,22 @@ interface AttachedFeed {
   transcriptPath: string | null
   /** a real hook/statusline reached this tab — stop synthesizing */
   live: boolean
+  since: number
+}
+
+/** A shell prompt this soon after an attach was drawn before it. */
+const ATTACH_SETTLE_MS = 3_000
+/** Asked through a permission hook, but answered with more than yes or no. */
+const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
+
+/** A tab whose session has work a restart would stop. */
+export interface WorkingTab {
+  tabId: TabId
+  sessionId: string
+  name: string
+  busy: boolean
+  monitors: MonitorRun[]
+  commands: string[]
 }
 
 /** How long after a dialog opened a "prompt is back" report is still trusted to be stale. */
@@ -68,6 +94,18 @@ interface TabState {
   attentionSince?: number
   /** the mod says a dialog holds Claude Code's keys */
   dialogOpen?: boolean
+  /** the tool the last permission hook asked for */
+  askedTool?: string | null
+  /** unsent text in Claude Code's own prompt box */
+  typing?: boolean
+  /** tool calls in flight by call id */
+  calls?: Map<string, { tool: string; agent: boolean }>
+  monitors?: Map<string, MonitorRun>
+  /** its session is being moved to the background: that ends the old one */
+  moving?: boolean
+  /** back at the shell while its background session goes on: that session's
+   *  reports are not about this tab any more */
+  left?: boolean
 }
 
 /**
@@ -143,6 +181,8 @@ export class StatusServer {
   parkHook: (tabId: TabId, evt: HookEvent, res: ParkedResponse) => boolean = () => false
   /** Every hook, before parkHook sees it. */
   onHook: (tabId: TabId, evt: HookEvent) => void = () => {}
+  /** Set by ipc.ts; a prompt for the mod to submit, in answer to one of its events. */
+  promptFor: (tabId: TabId, event: Record<string, unknown>) => string | null = () => null
 
   /** Set by ipc.ts; a UI event from the term-bridge mod running inside the session. */
   onModEvent: (tabId: TabId, event: Record<string, unknown>) => void = () => {}
@@ -175,7 +215,16 @@ export class StatusServer {
           reply()
           return
         }
-        const target = this.resolveTab(tabId, (body as { session_id?: string }).session_id)
+        const { session_id: sessionId, from } = body as { session_id?: string; from?: string }
+        const target =
+          url.searchParams.get('bg') === '1'
+            ? this.tabShowing([sessionId, from], url.pathname.startsWith('/mod/') ? tabId : null)
+            : this.resolveTab(tabId, sessionId)
+        // a background session no tab shows
+        if (target === null) {
+          reply()
+          return
+        }
         if (url.pathname.startsWith('/mod/')) {
           this.onModRequest(target, url.pathname.slice(5), body as Record<string, unknown>)
             .catch(() => ({}))
@@ -187,6 +236,12 @@ export class StatusServer {
           return
         }
         if (url.pathname !== '/hook') {
+          const prompt =
+            url.pathname === '/mod' ? this.promptFor(target, body as Record<string, unknown>) : null
+          if (prompt && !res.writableEnded) {
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ prompt }))
+          }
           reply()
           if (url.pathname === '/statusline') {
             this.handleStatusline(target, body as StatuslinePayload)
@@ -216,6 +271,7 @@ export class StatusServer {
         } catch {
           /* same as handleHook */
         }
+        if (evt.hook_event_name === 'Stop' && answer?.decision === 'block') this.goesOn(target)
         if (!answer) {
           reply()
         } else if (!res.writableEnded) {
@@ -261,6 +317,16 @@ export class StatusServer {
     return tabId
   }
 
+  /** The tab a background session is on, or `moving` while that tab's session is
+   *  on its way there. Its own tab id says where it was started, not where it is.
+   *  `ids`: the session's id, and the one a /clear just ended. */
+  private tabShowing(ids: (string | undefined)[], moving: TabId | null): TabId | null {
+    for (const [id, tab] of this.tabs) {
+      if (tab.status.sessionId && ids.includes(tab.status.sessionId) && !tab.left) return id
+    }
+    return moving && this.tabs.get(moving)?.moving ? moving : null
+  }
+
   /**
    * Stop accepting status changes: we're quitting, and what we hold right now is
    * exactly what has to reach session.json.
@@ -288,12 +354,101 @@ export class StatusServer {
    *  (transcript writes → busy, daemon `blocked` → needs-attention) until a
    *  real hook or statusline proves a live feed reaches us. */
   markAttached(tabId: TabId, sessionId: string, jobId: string | null): void {
+    const tab = this.tabs.get(tabId)
+    if (tab) tab.left = false
     this.attached.set(tabId, {
       sessionId,
       jobId,
       transcriptPath: transcriptPathFor(sessionId),
-      live: false
+      live: false,
+      since: Date.now()
     })
+  }
+
+  /** The background job the tab is attached to, if any. */
+  jobOf(tabId: TabId): string | null {
+    return this.attached.get(tabId)?.jobId ?? null
+  }
+
+  isAttached(tabId: TabId): boolean {
+    return this.attached.has(tabId)
+  }
+
+  /** Tabs whose own session a restart would interrupt. */
+  workingTabs(): WorkingTab[] {
+    const out: WorkingTab[] = []
+    for (const [tabId, tab] of this.tabs) {
+      const { status } = tab
+      if (!status.claudeActive || !status.sessionId || this.attached.has(tabId)) continue
+      const busy = status.activity === 'busy' || status.activity === 'needs-attention'
+      const monitors = this.monitorsOf(tab)
+      if (!busy && !tab.background?.length && monitors.length === 0) continue
+      out.push({
+        tabId,
+        sessionId: status.sessionId,
+        name: status.sessionName || basename(status.cwd),
+        busy,
+        monitors,
+        commands: (tab.background ?? []).filter((w) => w.kind === 'shell').map((w) => w.label)
+      })
+    }
+    return out
+  }
+
+  private monitorsOf(tab: TabState): MonitorRun[] {
+    const now = Date.now()
+    return [...(tab.monitors?.values() ?? [])].filter(
+      (m) => !m.startedAt || !m.limitMs || m.startedAt + m.limitMs > now
+    )
+  }
+
+  /** Whether the tab's session can be moved right now (see session-move.ts). */
+  moveState(tabId: TabId): MoveState {
+    const tab = this.tabs.get(tabId)
+    if (!tab) return { blocker: 'its tab is gone', permission: false, tools: [], agentTools: [] }
+    const asking = tab.status.activity === 'needs-attention'
+    const permission = asking && !!tab.askedTool && !QUESTION_TOOLS.has(tab.askedTool)
+    const blocker = permission
+      ? null
+      : asking
+        ? 'it waits for your answer'
+        : tab.dialogOpen
+          ? 'it has a dialog open'
+          : tab.typing
+            ? "there is unsent text in Claude's own prompt box"
+            : null
+    const calls = [...(tab.calls?.values() ?? [])]
+    return {
+      blocker,
+      permission,
+      tools: calls.filter((c) => !c.agent).map((c) => c.tool),
+      agentTools: calls.filter((c) => c.agent).map((c) => c.tool)
+    }
+  }
+
+  /** The tab's session is about to move: its end is not the tab's. */
+  beginMove(tabId: TabId): void {
+    const tab = this.tabs.get(tabId)
+    if (tab) tab.moving = true
+  }
+
+  /** The move is over; `to` is the background session it became, null when it stayed. */
+  endMove(tabId: TabId, to: { sessionId: string; jobId: string } | null): void {
+    const tab = this.tabs.get(tabId)
+    if (!tab) return
+    tab.moving = false
+    if (!to || this.frozen) return
+    tab.status.sessionId = to.sessionId
+    tab.status.claudeActive = true
+    tab.monitors?.clear()
+    tab.calls?.clear()
+    tab.dialogOpen = false
+    tab.typing = false
+    tab.background = (tab.background ?? []).filter((w) => w.kind !== 'monitor')
+    this.seenSessions.add(to.sessionId)
+    this.markAttached(tabId, to.sessionId, to.jobId)
+    this.refreshRunning(tab)
+    this.onUpdate(tab.status)
   }
 
   private pollAttached(): void {
@@ -311,9 +466,11 @@ export class StatusServer {
           feed.transcriptPath = null
         }
       }
+      const job = feed.jobId ? readJob(feed.jobId) : null
       const next = attachedActivity({
         transcriptMtime: mtime,
-        jobState: feed.jobId ? readJobState(feed.jobId) : null,
+        jobState: job?.state ?? null,
+        tempo: job?.tempo,
         now: Date.now()
       })
       const prev = tab.status.activity
@@ -359,6 +516,7 @@ export class StatusServer {
   /** A background task ended (its notification row, or its process is gone). */
   markTaskEnded(tabId: TabId, id: string): void {
     const tab = this.tabs.get(tabId)
+    tab?.monitors?.delete(id)
     if (!tab || this.frozen || !tab.background?.some((w) => w.id === id)) return
     tab.background = tab.background.filter((w) => w.id !== id)
     this.refreshRunning(tab)
@@ -379,7 +537,43 @@ export class StatusServer {
     const tab = this.tabs.get(tabId)
     if (!tab || this.frozen) return
     tab.shellCommand = command ? { command, since: Date.now() } : null
+    if (tab.left && command && /\bclaude\b.*\b(attach|agents)\b/.test(command)) tab.left = false
+    const feed = this.attached.get(tabId)
+    if (!command && feed && !tab.moving && Date.now() - feed.since > ATTACH_SETTLE_MS) {
+      this.leaveAttached(tabId, tab)
+      return
+    }
     this.refreshRunning(tab)
+  }
+
+  /** Back at the shell: the tab no longer shows the background session. */
+  private leaveAttached(tabId: TabId, tab: TabState): void {
+    this.attached.delete(tabId)
+    tab.left = true
+    this.backToShell(tab)
+    this.onUpdate(tab.status)
+  }
+
+  private backToShell(tab: TabState): void {
+    // the next `claude` may be started elsewhere
+    tab.homeUnclaimed = true
+    tab.status.claudeActive = false
+    tab.status.activity = 'idle'
+    tab.status.busySince = null
+    tab.status.payload = null
+    tab.status.doing = null
+    this.forgetWork(tab)
+    tab.status.running = runningOf(false, tab.shellCommand ?? null, [])
+  }
+
+  private forgetWork(tab: TabState): void {
+    tab.turnRunning = false
+    tab.background = []
+    tab.wakeup = null
+    tab.askedTool = null
+    tab.typing = false
+    tab.calls?.clear()
+    tab.monitors?.clear()
   }
 
   private refreshRunning(tab: TabState): void {
@@ -546,6 +740,15 @@ export class StatusServer {
     )
   }
 
+  /** A Stop hook's answer keeps the turn going. */
+  private goesOn(tabId: TabId): void {
+    const tab = this.tabs.get(tabId)
+    if (!tab || this.frozen) return
+    tab.status.activity = 'busy'
+    tab.status.busySince = Date.now()
+    this.onUpdate(tab.status)
+  }
+
   /** The spinner changed its word or what the turn is doing. */
   markSpinner(tabId: TabId, word: string, mode: string): void {
     const tab = this.tabs.get(tabId)
@@ -555,8 +758,18 @@ export class StatusServer {
   }
 
   /** A tool call started (`tool` set) or finished (null). */
-  markTool(tabId: TabId, tool: string | null, detail: string | null = null): void {
+  markTool(
+    tabId: TabId,
+    tool: string | null,
+    detail: string | null = null,
+    call: { id: string; agent: boolean } | null = null
+  ): void {
     const tab = this.tabs.get(tabId)
+    if (tab && call) {
+      tab.calls ??= new Map()
+      if (tool === null) tab.calls.delete(call.id)
+      else tab.calls.set(call.id, { tool, agent: call.agent })
+    }
     const doing = tab?.status.doing
     if (!tab || !doing) return
     const steps = tool === null && doing.tool !== null ? doing.steps + 1 : doing.steps
@@ -569,6 +782,12 @@ export class StatusServer {
     this.onUpdate(tab.status)
   }
 
+  /** The mod saw text in Claude Code's own prompt box, or an empty box. */
+  noteTyping(tabId: TabId, typing: boolean): void {
+    const tab = this.tabs.get(tabId)
+    if (tab) tab.typing = typing
+  }
+
   /** The mod saw a dialog take Claude Code's keys. */
   noteDialogKeys(tabId: TabId): void {
     const tab = this.tabs.get(tabId)
@@ -579,6 +798,7 @@ export class StatusServer {
   markDialogOpen(tabId: TabId): void {
     const tab = this.tabs.get(tabId)
     if (!tab || this.frozen || tab.status.activity === 'needs-attention') return
+    tab.askedTool = null
     tab.status.activity = 'needs-attention'
     tab.attentionSince = Date.now()
     tab.status.busySince = null
@@ -647,6 +867,7 @@ export class StatusServer {
     const tab = this.tabs.get(tabId)
     if (!tab || this.frozen) return
     this.markFeedLive(tabId)
+    tab.left = false
     if (payload.session_id) this.seenSessions.add(payload.session_id)
     tab.status.claudeActive = true
     tab.status.payload = payload
@@ -728,6 +949,8 @@ export class StatusServer {
     // SessionEnd arrives for every tab while we're quitting; honoring it would
     // erase the very state we're about to persist (see freeze).
     if (!tab || this.frozen) return
+    if (evt.hook_event_name === 'SessionStart') tab.left = false
+    if (tab.left && evt.session_id && evt.session_id === tab.status.sessionId) return
     this.markFeedLive(tabId)
     if (evt.session_id) this.seenSessions.add(evt.session_id)
     // Note: the generic `Notification` hook is intentionally NOT mapped to an
@@ -742,8 +965,9 @@ export class StatusServer {
       tab.status.claudeActive = true
       tab.status.activity = 'idle'
       tab.status.busySince = null
-      tab.background = []
-      tab.wakeup = null
+      // a compaction starts the session anew with everything still running
+      if (evt.source !== 'compact') this.forgetWork(tab)
+      else tab.background = []
       tab.status.running = runningOf(true, null, [])
       this.onUpdate(tab.status)
       return
@@ -755,24 +979,13 @@ export class StatusServer {
       tab.status.activity = 'idle'
       tab.status.busySince = null
       tab.status.doing = null
-      tab.turnRunning = false
-      tab.background = []
-      tab.wakeup = null
+      this.forgetWork(tab)
       this.onUpdate(tab.status)
       return
     }
     if (name === 'SessionEnd') {
-      // back to a plain terminal: the next `claude` may be started elsewhere
-      tab.homeUnclaimed = true
-      tab.status.claudeActive = false
-      tab.status.activity = 'idle'
-      tab.status.busySince = null
-      tab.status.payload = null
-      tab.status.doing = null
-      tab.turnRunning = false
-      tab.background = []
-      tab.wakeup = null
-      tab.status.running = runningOf(false, tab.shellCommand ?? null, [])
+      if (tab.moving) return
+      this.backToShell(tab)
       this.onUpdate(tab.status)
       return
     }
@@ -789,12 +1002,18 @@ export class StatusServer {
     }
     if (name === 'PermissionRequest' || name === 'Elicitation') {
       tab.attentionSince = Date.now()
+      tab.askedTool =
+        name === 'PermissionRequest' && typeof evt.tool_name === 'string' ? evt.tool_name : null
       this.onAttention(tabId, name)
     }
     if (name === 'UserPromptSubmit') this.onTurnStart(tabId, tab.cwd)
     const now = Date.now()
     const scheduled = name === 'PostToolUse' ? scheduledWakeup(evt, now) : null
     if (scheduled) tab.wakeup = scheduled.wakeup
+    // a background agent started from this tab fires its hooks here too
+    const own = !evt.session_id || !tab.status.sessionId || evt.session_id === tab.status.sessionId
+    const monitor = own && name === 'PostToolUse' ? startedMonitor(evt, now) : null
+    if (monitor) (tab.monitors ??= new Map()).set(monitor.id, monitor)
     // the wakeup itself starts this turn
     if (name === 'UserPromptSubmit' && tab.wakeup && now >= tab.wakeup.at - WAKEUP_EARLY_MS) {
       tab.wakeup = null
@@ -803,6 +1022,11 @@ export class StatusServer {
     }
     if (name === 'Stop') {
       tab.background = [...backgroundWork(evt), ...wakeupWork(tab.wakeup, now)]
+      if (own && Array.isArray(evt.background_tasks)) {
+        tab.monitors = stillRunning(tab.monitors, evt.background_tasks)
+      }
+      // an end the mod could not report
+      if (own) for (const [id, call] of tab.calls ?? []) if (!call.agent) tab.calls?.delete(id)
       tab.status.running = runningOf(true, tab.shellCommand ?? null, tab.background)
     }
     const next = map[name]
