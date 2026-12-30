@@ -1,5 +1,5 @@
-// Choices for the status bar's model and effort dropdowns. Each pick is sent
-// to the session as `/model <value>` or `/effort <value>`.
+// Choices for the status bar's model and effort dropdowns. A model is picked in
+// the session's `/model` menu, an effort level is sent as `/effort <value>`.
 
 export interface Choice {
   value: string
