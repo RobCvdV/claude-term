@@ -102,7 +102,7 @@ function setup(statuses: TabStatus[] = [tabStatus()]): {
   let awake: AwakeState = { until: null, scheduled: false, schedule: NO_AWAKE_SCHEDULE }
   const server = fakeServer()
   const parked = new ParkedPrompts()
-  const injectPrompt = vi.fn()
+  const injectPrompt = vi.fn(() => true)
   const screen = vi.fn(async () => SCREEN_ROWS as string[] | null)
   const addRule = vi.fn(() => true)
   const focusTab = vi.fn()
@@ -569,6 +569,13 @@ describe('CompanionHub', () => {
     expect(server.sent[0].frame).toMatchObject({ type: 'error', code: 'no-such-session' })
   })
 
+  it('says so when the tab turns out to have no terminal', () => {
+    const { server, injectPrompt } = setup()
+    injectPrompt.mockReturnValue(false)
+    server.onFrame('d1', { type: 'submit', tabId: 't1', text: 'hi' } as never)
+    expect(server.sent[0].frame).toMatchObject({ type: 'error', code: 'no-such-session' })
+  })
+
   it('hands a subscriber the conversation so far', () => {
     const { server } = setup()
     server.onFrame('d1', { type: 'subscribe', tabId: 't1' } as never)
@@ -596,7 +603,7 @@ describe('CompanionHub', () => {
       feed: new ConversationFeed({ turnsFor: () => null, sessionOf: () => 's1' }),
       snapshots: () => statuses,
       snapshot: () => statuses[0],
-      queue: new PromptQueue({ deliver: () => {}, ready: () => true }),
+      queue: new PromptQueue({ deliver: () => true, ready: () => true }),
       notifier: new Notifier({ hostFocused: () => false }),
       push: new PushSender({
         fetch: (async () => new Response('{}')) as never,
@@ -637,7 +644,7 @@ describe('CompanionHub', () => {
       feed: new ConversationFeed({ turnsFor: () => turns, sessionOf: () => 's1' }),
       snapshots: () => statuses,
       snapshot: () => statuses[0],
-      queue: new PromptQueue({ deliver: () => {}, ready: () => true }),
+      queue: new PromptQueue({ deliver: () => true, ready: () => true }),
       notifier: new Notifier({ hostFocused: () => false }),
       push: new PushSender({
         fetch: (async () => new Response('{}')) as never,
@@ -735,7 +742,7 @@ describe('CompanionHub', () => {
   it('delivers what was held once the dialog is gone', () => {
     const statuses = [tabStatus({ activity: 'needs-attention' })]
     const server = fakeServer()
-    const injectPrompt = vi.fn()
+    const injectPrompt = vi.fn(() => true)
     const queue = new PromptQueue({
       deliver: injectPrompt,
       ready: (tabId) => statuses.find((s) => s.tabId === tabId)?.activity !== 'needs-attention'
@@ -831,7 +838,7 @@ describe('who a push is aimed at', () => {
       feed: new ConversationFeed({ turnsFor: () => [], sessionOf: () => null }),
       snapshots: () => statuses,
       snapshot: () => statuses[0],
-      queue: new PromptQueue({ deliver: () => {}, ready: () => true }),
+      queue: new PromptQueue({ deliver: () => true, ready: () => true }),
       notifier: new Notifier({ hostFocused: () => false }),
       push: {
         send: async (_t: unknown, notice: PushNotice) => {

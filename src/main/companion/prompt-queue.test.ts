@@ -6,7 +6,7 @@ function setup(readyTabs: Set<string> = new Set(['t1'])): {
   deliver: ReturnType<typeof vi.fn>
   ready: Set<string>
 } {
-  const deliver = vi.fn()
+  const deliver = vi.fn(() => true)
   const queue = new PromptQueue({ deliver, ready: (tabId) => readyTabs.has(tabId) })
   return { queue, deliver, ready: readyTabs }
 }
@@ -27,6 +27,18 @@ describe('PromptQueue', () => {
     expect(queue.submit('t1', 'hello')).toBe(0)
     expect(deliver).toHaveBeenCalledWith('t1', 'hello')
     expect(queue.pending()).toBe(0)
+  })
+
+  it('never reports a prompt the tab could not take as delivered', () => {
+    const { queue, deliver, ready } = setup(new Set())
+    const delivered = vi.fn()
+    queue.onDelivered = delivered
+    queue.submit('t1', 'held')
+    deliver.mockReturnValue(false)
+    ready.add('t1')
+    queue.flush('t1')
+    expect(delivered).not.toHaveBeenCalled()
+    expect(queue.submit('t1', 'hello')).toBeNull()
   })
 
   it('holds a prompt while a dialog is up', () => {
@@ -83,6 +95,7 @@ describe('PromptQueue', () => {
         deliver(tabId, text)
         // the first prompt triggered a permission dialog
         ready.delete('t1')
+        return true
       },
       ready: (tabId) => ready.has(tabId)
     })

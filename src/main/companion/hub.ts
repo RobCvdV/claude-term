@@ -425,16 +425,14 @@ export class CompanionHub {
       }
 
       case 'submit': {
-        const status = this.deps.snapshot(frame.tabId)
-        if (!status || !status.claudeActive) {
+        const live = this.deps.snapshot(frame.tabId)?.claudeActive
+        // a restored tab counts as live before its terminal starts, and it may never start
+        if (!live || this.deps.queue.submit(frame.tabId, frame.text) === null)
           server.sendTo(deviceId, {
             type: 'error',
             code: 'no-such-session',
             message: 'no live Claude session in that tab'
           })
-          return
-        }
-        this.deps.queue.submit(frame.tabId, frame.text)
         return
       }
 

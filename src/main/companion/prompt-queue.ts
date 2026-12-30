@@ -15,8 +15,8 @@ export interface QueuedPrompt {
 }
 
 export interface PromptQueueDeps {
-  /** The app's bracketed-paste injection path. */
-  deliver: (tabId: TabId, text: string) => void
+  /** The app's bracketed-paste injection path; false when the tab has no terminal to type in. */
+  deliver: (tabId: TabId, text: string) => boolean
   /** Can this tab take input right now? */
   ready: (tabId: TabId) => boolean
 }
@@ -33,12 +33,11 @@ export class PromptQueue {
 
   /**
    * Deliver now if the tab can take it, otherwise hold it. Returns the queue
-   * position, or 0 when it went straight through.
+   * position, 0 when it went straight through, or null when it could not go.
    */
-  submit(tabId: TabId, text: string): number {
+  submit(tabId: TabId, text: string): number | null {
     if (this.deps.ready(tabId) && !this.waiting.some((p) => p.tabId === tabId)) {
-      this.deps.deliver(tabId, text)
-      return 0
+      return this.deps.deliver(tabId, text) ? 0 : null
     }
     this.waiting.push({ tabId, text })
     const position = this.waiting.filter((p) => p.tabId === tabId).length
@@ -52,8 +51,7 @@ export class PromptQueue {
       const next = this.waiting.findIndex((p) => p.tabId === tabId)
       if (next === -1) return
       const [prompt] = this.waiting.splice(next, 1)
-      this.deps.deliver(prompt.tabId, prompt.text)
-      this.onDelivered(prompt.tabId, prompt.text)
+      if (this.deps.deliver(prompt.tabId, prompt.text)) this.onDelivered(prompt.tabId, prompt.text)
     }
   }
 
