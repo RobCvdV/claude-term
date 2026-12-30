@@ -138,7 +138,8 @@ export function buildSettingsOverlay(
   port: number,
   tabId: string,
   token: string,
-  set: WorktreeSet | null = null
+  set: WorktreeSet | null = null,
+  folders: string[] = []
 ): string {
   const hookUrl = `http://127.0.0.1:${port}/hook?tab=${tabId}&token=${token}`
   return JSON.stringify({
@@ -152,12 +153,12 @@ export function buildSettingsOverlay(
       CLAUDE_TERM_PORT: String(port),
       CLAUDE_TERM_TOKEN: token
     },
-    // Claude Code adds the shared originals by itself: its own copies come beside them
-    ...(set?.copies.length
+    ...(folders.length || set?.copies.length
       ? {
           permissions: {
-            additionalDirectories: set.copies.map((c) => c.path),
-            ask: set.copies.map((c) => `Edit(/${c.original}/**)`)
+            additionalDirectories: folders,
+            // Claude Code adds the originals by itself when its own settings list them
+            ...(set?.copies.length ? { ask: set.copies.map((c) => `Edit(/${c.original}/**)`) } : {})
           }
         }
       : {})

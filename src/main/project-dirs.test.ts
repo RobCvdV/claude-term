@@ -51,4 +51,17 @@ describe('settingsAddedDirs', () => {
     expect(settingsAddedDirs(join(wt, 'sub'))).toEqual(['/local'])
     expect(settingsAddedDirs(cwd)).toEqual(['/shared', '/local'])
   })
+
+  it("adds the main checkout's own extraFolders, also for a worktree", () => {
+    const wt = join(cwd, 'wt')
+    mkdirSync(join(cwd, '.git/worktrees/wt'), { recursive: true })
+    mkdirSync(wt)
+    writeFileSync(join(cwd, '.git/worktrees/wt/commondir'), '../..\n')
+    writeFileSync(join(wt, '.git'), `gitdir: ${join(cwd, '.git/worktrees/wt')}\n`)
+    write('settings.local.json', { permissions: { additionalDirectories: ['/lib'] } })
+    write('claude-term-settings.local.json', { extraFolders: ['/lib', '~/x', 'docs', 7] })
+    const all = ['/lib', join(homedir(), 'x'), join(cwd, 'docs')]
+    expect(settingsAddedDirs(cwd)).toEqual(all)
+    expect(settingsAddedDirs(wt)).toEqual(all)
+  })
 })

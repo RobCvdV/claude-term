@@ -60,6 +60,12 @@ describe('combine', () => {
     })
   })
 
+  it('lets notes go once something is merged', () => {
+    const root = `${DIR}/mendrix-mobile-next`
+    expect(combine([{ root, info: merged, notes: true }]).stage).toBe('done')
+    expect(combine([{ root, info: info(), notes: true }]).stage).toBe('unfinished')
+  })
+
   it('is not done for anything open or not known in one folder', () => {
     const later = { ...merged, afterMerge: 1 }
     expect(set(later, info())).toMatchObject({ stage: 'unfinished' })

@@ -6,7 +6,7 @@ import { isTrunkBranch } from '../shared/repo-links'
 import type { GitInfo, TabStatus } from '../shared/types'
 import { git } from './git-diff'
 import { gitInfo } from './status-server'
-import { othersIn, setOf, WORKTREES } from './worktree-set'
+import { hasNotes, othersIn, setOf, WORKTREES } from './worktree-set'
 
 /** Where the work in a worktree, its whole set included, stands. */
 export interface WorktreeWork {
@@ -43,11 +43,17 @@ export function folderWork(info: GitInfo | null): WorktreeWork & { merged: boole
 }
 
 /** One verdict for a set: the worst of its folders, or what got merged when all are done. */
-export function combine(folders: { root: string; info: GitInfo | null }[]): WorktreeWork {
+export function combine(
+  folders: { root: string; info: GitInfo | null; notes?: boolean }[]
+): WorktreeWork {
   const each = folders.map(({ root, info }) => ({ root, ...folderWork(info) }))
   const { stage, why } = worstOf(each)
   if (stage !== 'done') return { stage, why, dirty: folders.some((f) => !!f.info?.changed) }
   const merged = each.filter((f) => f.merged)
+  // an investigation has nothing else to show for it
+  if (!merged.length && folders.some((f) => f.notes)) {
+    return { stage: 'unfinished', why: 'holds research notes, nothing merged' }
+  }
   return { stage, why: merged.length ? worstOf(merged).why : 'holds no work' }
 }
 
@@ -60,12 +66,13 @@ const UNKNOWN_MS = 5_000
 /** The stage of the work in `root`; `maxAgeMs` 0 looks again. */
 export async function worktreeWork(root: string, maxAgeMs = RECHECK_MS): Promise<WorktreeWork> {
   const paths = foldersOf(root)
-  const heads = await Promise.all(
-    paths.map((p) => git(p, ['status', '--porcelain=v2', '--branch']))
-  )
+  const [heads, notes] = await Promise.all([
+    Promise.all(paths.map((p) => git(p, ['status', '--porcelain=v2', '--branch']))),
+    Promise.all(paths.map((p) => hasNotes(p).catch(() => true)))
+  ])
   // no answer would read as no changes
   if (heads.some((h) => !h)) return { stage: 'unknown', why: 'git state not readable' }
-  const key = heads.join('\n\n')
+  const key = [...heads, ...notes].join('\n\n')
   const hit = judged.get(root)
   if (hit && hit.key === key) {
     const age = hit.work.stage === 'unknown' ? Math.min(maxAgeMs, UNKNOWN_MS) : maxAgeMs
@@ -73,7 +80,7 @@ export async function worktreeWork(root: string, maxAgeMs = RECHECK_MS): Promise
     if (hit.work.stage === 'done' || Date.now() - hit.at < age) return hit.work
   }
   const infos = await Promise.all(paths.map(gitInfo))
-  const work = combine(paths.map((root, i) => ({ root, info: infos[i] })))
+  const work = combine(paths.map((root, i) => ({ root, info: infos[i], notes: notes[i] })))
   judged.set(root, { key, at: Date.now(), work })
   return work
 }
