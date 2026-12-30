@@ -255,7 +255,11 @@ app.whenReady().then(async () => {
   // Reuse the port a paired phone already knows, so reconnecting doesn't need
   // the QR again. Same trick as status-endpoint.json.
   await startCompanion()
-  const ipc = registerIpc(services, windows, prepareUpdateQuit)
+  const ipc = registerIpc(services, windows, () => prepareUpdateQuit())
+  // whoever sends this can't answer a dialog, and may kill us when we wait for one
+  process.on('SIGTERM', () => {
+    void prepareUpdateQuit(async () => true).then((go) => go && app.quit())
+  })
   windows.hooks = {
     make: makeWindow,
     disposeTabs: ipc.disposeTabs,
@@ -504,8 +508,8 @@ app.whenReady().then(async () => {
 // staged install can be dropped.
 let updateQuit = false
 /** Resolves whether the restart may go on: false when the developer chose to wait. */
-async function prepareUpdateQuit(): Promise<boolean> {
-  if (!(await services.handOver(confirmCutOff))) return false
+async function prepareUpdateQuit(confirm = confirmCutOff): Promise<boolean> {
+  if (!(await services.handOver(confirm))) return false
   updateQuit = true
   windows.quitting = true
   await shutdown()
