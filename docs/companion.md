@@ -58,6 +58,9 @@ A prompt from a phone is **held while the session shows a dialog**, since text t
 answer the dialog instead. It goes in as soon as the dialog clears. A busy session needs no such
 care — Claude Code queues typed input itself.
 
+Pictures sent with a prompt are saved in the temp folder and their paths pasted under it, which
+Claude Code attaches as images.
+
 ## Following a session
 
 - **Progress** — while a turn runs, the mod reports the spinner's word ("Tinkering"), the tool
