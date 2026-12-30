@@ -440,19 +440,18 @@ function Guide(): React.JSX.Element {
           every other folder the session works in, git branch (ticket linked to Jira, branch to the
           repo) with a dot for the ticket&apos;s Jira status (hover it for the name; switch it on in
           Settings) and changed/ahead/behind counts, the model and its reasoning effort (click
-          either to pick another — the model changes for this session only, while typing{' '}
-          <code>/model name</code> also makes it the default for new sessions; the effort is sent as{' '}
-          <code>/effort</code>), context usage (orange from 60%, red from 78%), and the 5-hour /
-          7-day rate-limit windows with time-to-reset — hover them for a burn forecast, and they
-          turn orange early when the current pace hits 100% before the reset. On the right: plan /
-          roadmap / docs / settings editor windows for the project, CI links (Jenkins for TMS repos,
-          CircleCI, GitHub Actions) with a live build-state dot (and progress while building),{' '}
-          <b>E2E</b> — the branch&apos;s AWS Device Farm test groups as one dot, progress and
-          done-count, with each group in its dropdown (needs <code>AWS_ACCESS_KEY_ID</code> and{' '}
-          <code>AWS_SECRET_ACCESS_KEY</code> in your shell; projects are matched by repo name, any
-          checkout), the Jira to-do and open-PRs dropdowns (they open on a right-click, never on
-          hover), Releases (GitHub) or Downloads (a Bitbucket repo with files there), notification
-          volume, and the clock.
+          either to pick another — for this session only, while typing <code>/model name</code> or{' '}
+          <code>/effort level</code> also makes it the default for new sessions), context usage
+          (orange from 60%, red from 78%), and the 5-hour / 7-day rate-limit windows with
+          time-to-reset — hover them for a burn forecast, and they turn orange early when the
+          current pace hits 100% before the reset. On the right: plan / roadmap / docs / settings
+          editor windows for the project, CI links (Jenkins for TMS repos, CircleCI, GitHub Actions)
+          with a live build-state dot (and progress while building), <b>E2E</b> — the branch&apos;s
+          AWS Device Farm test groups as one dot, progress and done-count, with each group in its
+          dropdown (needs <code>AWS_ACCESS_KEY_ID</code> and <code>AWS_SECRET_ACCESS_KEY</code> in
+          your shell; projects are matched by repo name, any checkout), the Jira to-do and open-PRs
+          dropdowns (they open on a right-click, never on hover), Releases (GitHub) or Downloads (a
+          Bitbucket repo with files there), notification volume, and the clock.
         </p>
       </section>
       <section>
