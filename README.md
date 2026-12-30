@@ -231,12 +231,15 @@ come from it, and Mission control's ticket pills too; without it, from Jira.
 - A session hears it when its PR is merged by someone else, such as you in Bitbucket or GitHub: it
   finishes what waited for that and says what is left.
 - **Worktree sets**: a new worktree gets a numbered folder of its own, such as `.worktrees/next-4/`,
-  holding the repo and a copy of every extra folder from its settings (`additionalDirectories`)
-  that is a git checkout, each at its origin's main. The session works in those copies, and is asked
-  before it writes in a shared original. New work takes a finished set that no tab or session is in
+  holding the repo and a copy of every extra folder from its settings that is a git checkout, each
+  at its origin's main. The session works in those copies, and is asked before it writes in a shared
+  original. List them as `extraFolders` in the repo's `.claude/claude-term-settings.local.json`:
+  from Claude Code's own `additionalDirectories` a worktree gets the originals as well. Notes go in
+  the worktree's own ignored `research/`: they keep it from being removed or reused until something
+  in it is merged, and then go with it. New work takes a finished set that no tab or session is in
   before a new one is made: all its folders go back to main first, and what git ignores
-  (dependencies, builds) stays. Removing one removes the whole set, unless a folder in it
-  has uncommitted changes or commits on no branch.
+  (dependencies, builds) stays. Removing one removes the whole set, unless a folder in it has
+  uncommitted changes or commits on no branch.
 - Contexts live in `workContexts`, worktree setup commands in `worktreeSetup`, both in the app's
   `app-settings.json`.
 

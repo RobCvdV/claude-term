@@ -484,6 +484,8 @@ export interface ProjectSettings {
   tabColor?: string
   /** Jira labels of this folder's to-do list, instead of the built-in ones */
   jiraLabels?: string[]
+  /** more folders for its sessions; one in a worktree gets its own copies of the checkouts */
+  extraFolders?: string[]
 }
 
 /** A change to a project's settings; null removes the key from the file. */

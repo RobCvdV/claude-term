@@ -13,7 +13,8 @@ import { mainsOf } from './card-session'
 import { freshWorktree, headOf, idleFolders, reuseTab, toMainBranch } from './new-work'
 import { arrived, claim, expectTabs, isReserved, release } from './worktree-claim'
 import { readySet } from './worktree-ready'
-import type { WorktreeSet } from './worktree-set'
+import { dropNotes, type WorktreeSet } from './worktree-set'
+import { worktreeWork } from './worktree-work'
 
 let dir: string
 let app: string
@@ -78,6 +79,23 @@ describe('readySet', () => {
     expect(git(set.copies[0].path, 'rev-parse', 'HEAD')).toBe(originHead('lib'))
     expect(git(set.copies[0].path, 'branch', '--show-current')).toBe('')
     expect(existsSync(join(set.main, 'node_modules'))).toBe(true)
+  })
+
+  it('leaves research notes alone until something is merged', async () => {
+    const set = await used()
+    writeFileSync(join(app, '.git/info/exclude'), '.claude\nresearch/\n')
+    mkdirSync(join(set.main, 'research'))
+    expect((await worktreeWork(set.main, 0)).stage).toBe('done')
+    writeFileSync(join(set.main, 'research/x.md'), 'x')
+    expect(await worktreeWork(set.main, 0)).toEqual({
+      stage: 'unfinished',
+      why: 'holds research notes, nothing merged'
+    })
+    expect((await readySet(app, main, nobody)).reused).toBe(false)
+    expect(existsSync(join(set.main, 'research/x.md'))).toBe(true)
+    await dropNotes(set.main)
+    expect(existsSync(join(set.main, 'research'))).toBe(false)
+    expect((await readySet(app, main, nobody)).set.dir).toBe(set.dir)
   })
 
   it('puts it on a new branch, or on one that is there', async () => {

@@ -96,6 +96,18 @@ describe('createSet', () => {
     expect(await setupFor(set)).toBe("npm ci; (cd '../lib' && make)")
   })
 
+  it("copies the checkouts in claude-term's own extra folders too", async () => {
+    writeFileSync(join(next, '.claude/settings.local.json'), '{}')
+    writeFileSync(
+      join(next, '.claude/claude-term-settings.local.json'),
+      JSON.stringify({ extraFolders: [lib] })
+    )
+    const set = await createSet(next, detached)
+    expect(set.copies).toEqual([{ path: join(set.dir, 'lib'), original: lib }])
+    expect(extraFolders(set.main)).toEqual([join(set.dir, 'lib')])
+    expect(extraFolders(next)).toEqual([lib])
+  })
+
   it('numbers on from the checkouts and sets there are, also two at once', async () => {
     mkdirSync(join(dir, 'mendrix-mobile-next-2'))
     const second = clone('next-MTX-12', 'mendrix-mobile-next')

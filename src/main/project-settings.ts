@@ -17,14 +17,17 @@ export const SETTINGS_FILE = join('.claude', 'claude-term-settings.local.json')
 
 const pathFor = (cwd: string): string => join(cwd, SETTINGS_FILE)
 
+const texts = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && !!v.trim()) : []
+
 /** Only the keys this version understands; the rest ride along untouched. */
 function knownSettings(raw: Record<string, unknown>): ProjectSettings {
   const out: ProjectSettings = {}
   if (typeof raw.tabColor === 'string' && raw.tabColor) out.tabColor = raw.tabColor
-  if (Array.isArray(raw.jiraLabels)) {
-    const labels = raw.jiraLabels.filter((l): l is string => typeof l === 'string' && !!l.trim())
-    if (labels.length) out.jiraLabels = labels
-  }
+  const labels = texts(raw.jiraLabels)
+  if (labels.length) out.jiraLabels = labels
+  const folders = texts(raw.extraFolders)
+  if (folders.length) out.extraFolders = folders
   return out
 }
 

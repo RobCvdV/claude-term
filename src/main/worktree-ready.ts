@@ -3,6 +3,7 @@ import { claim, handOver, isReserved, release } from './worktree-claim'
 import {
   copiesFor,
   createSet,
+  dropNotes,
   mainClone,
   mainRef,
   othersIn,
@@ -110,4 +111,5 @@ async function checkout(set: WorktreeSet, { branch, exists, base }: Target): Pro
   await resetCopies(set)
   const to = !branch ? ['--detach', base!] : exists ? [branch] : ['--no-track', '-c', branch, base!]
   await git(set.main, ['switch', ...to], WORKTREE_ADD_MS)
+  await Promise.allSettled([set.main, ...set.copies.map((c) => c.path)].map(dropNotes))
 }

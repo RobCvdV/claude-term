@@ -12,7 +12,7 @@ import { basename, dirname, join } from 'path'
 import { parseRemote } from '../shared/repo-links'
 import { nameOf } from '../shared/status-folders'
 import { git } from './jira-start'
-import { settingsAddedDirs } from './project-dirs'
+import { mainCheckout, settingsAddedDirs } from './project-dirs'
 import { claim, handOver, release } from './worktree-claim'
 
 /** Where worktrees go, next to their repo and out of the sibling scan. */
@@ -255,12 +255,31 @@ export async function removeWithSet(root: string): Promise<void> {
   rmdirSync(set.dir)
 }
 
+/** where a session keeps its notes, when git ignores the folder */
+const NOTES = 'research'
+
+/** Whether the checkout holds notes that git doesn't show as a change. */
+export const hasNotes = async (path: string): Promise<boolean> =>
+  !!(await git(path, ['ls-files', '-oi', '--exclude-standard', '--', NOTES]))
+
+/** The notes of finished work: the next work in the checkout has its own. */
+export const dropNotes = (path: string): Promise<string> =>
+  git(path, ['clean', '-fdXq', '--', NOTES])
+
 /** For a session in a set: which folders are its own. */
-export function setNote(set: WorktreeSet): string | null {
-  if (!set.copies.length) return null
+export function setNote(set: WorktreeSet): string {
+  const clone = mainCheckout(set.main)
+  const notes =
+    'claude-term: keep notes and temporary files in this worktree or your scratchpad' +
+    (clone ? `, not in ${clone}` : '') +
+    `: in ${NOTES}/ when git ignores it. They are deleted with the worktree once its work is` +
+    ' merged, so put findings that matter in the code or the ticket. When the work ends without' +
+    ' a merge, delete them yourself once the developer says it is completed.'
+  if (!set.copies.length) return notes
   return (
     'claude-term: this session has its own copy of the extra folders, detached at their main branch.' +
     ' Work in the copies, not in the shared originals; make a branch in one before you commit there.\n' +
-    set.copies.map((c) => `- ${c.path} (not ${c.original})`).join('\n')
+    set.copies.map((c) => `- ${c.path} (not ${c.original})`).join('\n') +
+    `\n\n${notes}`
   )
 }

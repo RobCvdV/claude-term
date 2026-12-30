@@ -385,7 +385,7 @@ export class FolderGuard {
       : null
   }
 
-  /** Which folders are its own copies, with a session's first prompt. */
+  /** Which folders are its own, with a session's first prompt. */
   private copiesNote(tabId: TabId, sessionId: string): string | null {
     const cwd = this.deps.snapshot(tabId)?.cwd
     const set = cwd ? this.deps.setOf(cwd) : null
