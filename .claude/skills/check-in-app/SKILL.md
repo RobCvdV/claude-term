@@ -49,7 +49,7 @@ with the Read tool; send them to the user only when asked.
 - **Never type `/model <name>` in a test session.** It changes the user's default
   for every new session, and it is stored on their account too, so removing
   `model` from `settings.json` doesn't undo it. Start with `claude --model haiku`;
-  in a session the app started itself, leave the model alone. If it happened
+  in a running session, switch with the status bar's model dropdown. If it happened
   anyway, run `/model <the old default>` in a session.
 - **`type` right after `start` can be lost** — the shell prompt isn't up yet.
   Check `.xterm-rows` and type again if it is still a bare prompt.
