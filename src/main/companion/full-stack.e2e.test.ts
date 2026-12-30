@@ -63,7 +63,7 @@ describe.runIf(RUN_E2E)('companion end to end', () => {
       feed,
       snapshots: () => status.allSnapshots(),
       snapshot: (tabId) => status.snapshot(tabId),
-      queue: new PromptQueue({ deliver: () => {}, ready: () => true }),
+      queue: new PromptQueue({ deliver: () => true, ready: () => true }),
       notifier: new Notifier({ hostFocused: () => false }),
       push: new PushSender({
         fetch: (async () => new Response('{}')) as never,

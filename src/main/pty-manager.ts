@@ -333,17 +333,18 @@ export class PtyManager {
 
   /** Inject a (possibly multiline) prompt: bracketed paste, then submit. When
    *  the prompt carries images, wait longer before Enter so Claude Code finishes
-   *  reading them into [Image #N] chips (see IMAGE_SUBMIT_* above). */
-  injectPrompt(tabId: TabId, text: string, imageCount = 0): void {
+   *  reading them into [Image #N] chips (see IMAGE_SUBMIT_* above).
+   *  Returns false when the tab has no terminal to take it. */
+  injectPrompt(tabId: TabId, text: string, imageCount = 0): boolean {
     const tab = this.tabs.get(tabId)
     if (text && (this.beforeSpawn(tabId) || this.awaitingReady.has(tabId))) {
       const list = this.heldPrompts.get(tabId) ?? []
-      list.push(() => this.injectPrompt(tabId, text, imageCount))
+      list.push(() => void this.injectPrompt(tabId, text, imageCount))
       this.heldPrompts.set(tabId, list)
       this.revives.promote(tabId)
-      return
+      return true
     }
-    if (!tab || tab.exited || !text) return
+    if (!tab || tab.exited || !text) return false
     // A leading "!" only enters bash mode as a real keystroke — inside a
     // bracketed paste it stays literal text and the line goes to Claude as a
     // message instead of running.
@@ -368,6 +369,7 @@ export class PtyManager {
     } else {
       paste()
     }
+    return true
   }
 
   resize(tabId: TabId, cols: number, rows: number): void {
