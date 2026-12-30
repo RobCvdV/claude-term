@@ -46,6 +46,11 @@ with the Read tool; send them to the user only when asked.
   dock icon, windows never take focus and are transparent and click-through,
   so the user's own work is never interrupted. Check it only over CDP
   (`eval`, `shot`); `cdp.mjs` emulates page focus so keys still land.
+- **Never type `/model <name>` in a test session.** It changes the user's default
+  for every new session, and it is stored on their account too, so removing
+  `model` from `settings.json` doesn't undo it. Start with `claude --model haiku`;
+  in a running session, switch with the status bar's model dropdown. If it happened
+  anyway, run `/model <the old default>` in a session.
 - **`type` right after `start` can be lost** — the shell prompt isn't up yet.
   Check `.xterm-rows` and type again if it is still a bare prompt.
 

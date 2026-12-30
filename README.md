@@ -144,8 +144,8 @@ Left to right:
 - **Git** — branch (linked to the repo; the MTX ticket linked to Jira), a dot for the ticket's
   Jira status (opt-in in Settings), and changed / ahead / behind counts. Click `~N` to
   [undo a turn](#undo-a-turn).
-- **Model** and reasoning effort — click either for a dropdown to switch (sent as `/model` /
-  `/effort`).
+- **Model** and reasoning effort — click either for a dropdown to switch. The model changes for
+  this session only; typing `/model <name>` also makes it the default for new sessions.
 - **Context** use — orange from 60%, red from 78%.
 - **Rate limits** — 5-hour and 7-day windows with time to reset. Hover for a burn forecast;
   they turn orange early when the current pace runs out before the reset.
