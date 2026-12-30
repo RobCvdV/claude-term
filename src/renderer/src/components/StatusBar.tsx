@@ -48,7 +48,7 @@ import { useAppSettings } from '../use-app-settings'
 import { useNow } from '../use-now'
 import { nameOf, statusFolders, type FolderChip } from '../../../shared/status-folders'
 import { currentModelAlias, EFFORT_CHOICES, MODEL_CHOICES, type Choice } from '../model-choices'
-import { switchSessionModel } from '../session-model'
+import { EFFORT_MENU, MODEL_MENU, switchSession } from '../session-menu'
 
 interface Props {
   status: TabStatus | null
@@ -1051,18 +1051,18 @@ export function StatusBar({ status, color, onOpenDocs }: Props): React.JSX.Eleme
               chip={payload.model.display_name}
               choices={MODEL_CHOICES}
               current={currentModelAlias(payload.model.id)}
-              onPick={(v) => void switchSessionModel(tabId, v)}
+              onPick={(v) => void switchSession(tabId, MODEL_MENU, v)}
             />
             {payload.effort?.level && (
               <>
                 {' ('}
                 <ChoiceMenu
                   className="model"
-                  title="Set effort level"
+                  title="Set effort level for this session only"
                   chip={payload.effort.level}
                   choices={EFFORT_CHOICES}
                   current={payload.effort.level}
-                  onPick={(v) => window.claudeTerm.submitPrompt(tabId, `/effort ${v}`, 0)}
+                  onPick={(v) => void switchSession(tabId, EFFORT_MENU, v)}
                 />
                 {')'}
               </>
