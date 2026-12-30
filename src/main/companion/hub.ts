@@ -19,6 +19,7 @@ import { addAllowRule } from './allow-rule'
 import type { ConversationFeed } from './conversation-feed'
 import type { Notifier } from './notifier'
 import type { PushSender, PushTarget } from './push-sender'
+import { promptWithImages } from './prompt-images'
 import type { ParkedPrompts } from './parked-prompts'
 import { tabCanTakeInput, type PromptQueue } from './prompt-queue'
 import type { CompanionServer } from './server'
@@ -426,8 +427,23 @@ export class CompanionHub {
 
       case 'submit': {
         const live = this.deps.snapshot(frame.tabId)?.claudeActive
+        const images = frame.images ?? []
+        let text = frame.text
+        if (live && images.length) {
+          try {
+            text = promptWithImages(text, images)
+          } catch (err) {
+            console.error('[companion] could not save a picture:', err)
+            server.sendTo(deviceId, {
+              type: 'error',
+              code: 'undeliverable',
+              message: 'the Mac could not save the picture; nothing was sent'
+            })
+            return
+          }
+        }
         // a restored tab counts as live before its terminal starts, and it may never start
-        if (!live || this.deps.queue.submit(frame.tabId, frame.text) === null)
+        if (!live || this.deps.queue.submit(frame.tabId, text, images.length) === null)
           server.sendTo(deviceId, {
             type: 'error',
             code: 'no-such-session',

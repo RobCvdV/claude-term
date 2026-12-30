@@ -25,7 +25,7 @@ describe('PromptQueue', () => {
   it('delivers straight away when the tab can take it', () => {
     const { queue, deliver } = setup()
     expect(queue.submit('t1', 'hello')).toBe(0)
-    expect(deliver).toHaveBeenCalledWith('t1', 'hello')
+    expect(deliver).toHaveBeenCalledWith('t1', 'hello', 0)
     expect(queue.pending()).toBe(0)
   })
 
@@ -51,7 +51,7 @@ describe('PromptQueue', () => {
 
     ready.add('t1')
     queue.flush('t1')
-    expect(deliver).toHaveBeenCalledWith('t1', 'hello')
+    expect(deliver).toHaveBeenCalledWith('t1', 'hello', 0)
     expect(queue.pending()).toBe(0)
   })
 
@@ -83,7 +83,7 @@ describe('PromptQueue', () => {
     queue.submit('t2', 'for two')
     ready.add('t1')
     queue.flush('t1')
-    expect(deliver.mock.calls).toEqual([['t1', 'for one']])
+    expect(deliver.mock.calls).toEqual([['t1', 'for one', 0]])
     expect(queue.pending('t2')).toBe(1)
   })
 

@@ -419,7 +419,7 @@ export function createServices(windows: TerminalWindows): AppServices {
   // A dialog owns the keyboard, so a prompt arriving then would answer it
   // instead of asking anything — hold it until the tab can take input again.
   const queue = new PromptQueue({
-    deliver: (tabId, text) => ptys.injectPrompt(tabId, text),
+    deliver: (tabId, text, images) => ptys.injectPrompt(tabId, text, images),
     ready: (tabId) => {
       const snap = status.snapshot(tabId)
       return !handingOver && Boolean(snap?.claudeActive) && tabCanTakeInput(snap?.activity)

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { mkdtempSync } from 'fs'
+import { mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { NO_AWAKE_SCHEDULE, type AwakeState, type ServerFrame } from 'claude-term-protocol'
@@ -552,7 +552,20 @@ describe('CompanionHub', () => {
   it('submits a prompt through the injection path the app itself uses', () => {
     const { server, injectPrompt } = setup()
     server.onFrame('d1', { type: 'submit', tabId: 't1', text: 'do the thing' } as never)
-    expect(injectPrompt).toHaveBeenCalledWith('t1', 'do the thing')
+    expect(injectPrompt).toHaveBeenCalledWith('t1', 'do the thing', 0)
+  })
+
+  it('puts the pictures sent with a prompt under it, as files Claude Code can read', () => {
+    const { server, injectPrompt } = setup()
+    const data = Buffer.from('a screenshot').toString('base64')
+    const images = [{ type: 'image/jpeg', data }]
+    server.onFrame('d1', { type: 'submit', tabId: 't1', text: 'look', images } as never)
+    const [, text, count] = injectPrompt.mock.calls[0] as unknown as [string, string, number]
+    const [said, path] = text.split('\n')
+    expect(said).toBe('look')
+    expect(readFileSync(path, 'utf8')).toBe('a screenshot')
+    expect(count).toBe(1)
+    rmSync(path)
   })
 
   it('refuses to submit into a tab with no live session', () => {
@@ -769,7 +782,7 @@ describe('CompanionHub', () => {
 
     statuses[0] = tabStatus({ activity: 'idle' })
     hub.publishStatus(statuses[0])
-    expect(injectPrompt).toHaveBeenCalledWith('t1', 'later please')
+    expect(injectPrompt).toHaveBeenCalledWith('t1', 'later please', 0)
     expect(server.broadcasts.some((f) => f.type === 'submitDelivered')).toBe(true)
     hub.stop()
   })

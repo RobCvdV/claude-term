@@ -2,6 +2,7 @@ import { createServer, type Server } from 'http'
 import { networkInterfaces } from 'os'
 import { WebSocketServer, type WebSocket } from 'ws'
 import {
+  MAX_IMAGE_FRAME_CHARS,
   parseClientFrame,
   PROTOCOL_VERSION,
   type ClientFrame,
@@ -18,6 +19,11 @@ export const AUTH_GRACE_MS = 10_000
 /** A client sending faster than this is not a phone; drop it. */
 export const FRAME_BUDGET = 200
 export const FRAME_WINDOW_MS = 10_000
+
+/** a prompt with its pictures, which are plain ASCII; its text may take more bytes than chars */
+const MAX_PAYLOAD = MAX_IMAGE_FRAME_CHARS + 256 * 1024
+/** nobody unknown gets to send a large frame */
+const MAX_ANONYMOUS_BYTES = 64 * 1024
 
 interface Client {
   socket: WebSocket
@@ -86,7 +92,7 @@ export class CompanionServer {
 
   async start(preferredPort = 0): Promise<void> {
     this.stopped = false
-    this.wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 })
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD })
 
     // One listener per allowed address, sharing a single WebSocket server, so
     // "loopback + tailnet and nothing else" is enforced by the bind itself.
@@ -229,6 +235,7 @@ export class CompanionServer {
 
   private async onMessage(client: Client, raw: string): Promise<void> {
     if (!this.overBudget(client)) return
+    if (!client.deviceId && raw.length > MAX_ANONYMOUS_BYTES) return this.drop(client)
     const frame = parseClientFrame(raw)
     if (!frame) {
       this.fail(client, 'malformed', 'unrecognised frame')
@@ -327,7 +334,8 @@ export class CompanionServer {
       type: 'ready',
       deviceId,
       name,
-      sessions: this.deps.sessions?.() ?? []
+      sessions: this.deps.sessions?.() ?? [],
+      takesImages: true
     })
     this.onReady(deviceId, name)
     this.onPresence(this.authenticatedCount())

@@ -450,6 +450,25 @@ describe('CompanionServer presence', () => {
     expect(seen).toEqual([{ type: 'submit', tabId: 't1', text: 'hello' }])
   })
 
+  it('takes a prompt with a screenshot, and says so on sign-in', async () => {
+    const seen: ClientFrame[] = []
+    server.onFrame = (_id, frame) => seen.push(frame)
+    const { conn } = await paired()
+    expect((await conn.next('ready')).takesImages).toBe(true)
+    const images = [{ type: 'image/jpeg' as const, data: 'A'.repeat(2_000_000) }]
+    conn.send({ type: 'submit', tabId: 't1', text: 'look', images })
+    await vi.waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toMatchObject({ images })
+  })
+
+  it('cuts off a large frame from a device that has not signed in', async () => {
+    const conn = await connect()
+    const images = [{ type: 'image/jpeg' as const, data: 'A'.repeat(100_000) }]
+    conn.send({ type: 'submit', tabId: 't1', text: 'look', images })
+    await vi.waitFor(() => expect(conn.closed()).toBe(true))
+    expect(conn.frames.map((f) => f.type)).toEqual(['challenge'])
+  })
+
   it('drops a client that floods it', async () => {
     const { conn } = await paired()
     for (let i = 0; i < 400; i++) conn.send({ type: 'ping' })
