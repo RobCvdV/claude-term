@@ -24,7 +24,7 @@ function direct(svc: IntegrationStatus): { name: string; ok: boolean }[] {
   ]
 }
 
-/** What goes through the hidden Claude session: its state, and every lookup as it happens. */
+/** What goes through the hidden Claude session: its state, and every call as it happens. */
 export function ConnectionsWindow(): React.JSX.Element {
   const [view, setView] = useState<RelayView>({ state: 'idle', message: null, calls: [] })
   const [svc, setSvc] = useState<IntegrationStatus | null>(null)
@@ -54,8 +54,8 @@ export function ConnectionsWindow(): React.JSX.Element {
             className="range-btn"
             title={
               paused
-                ? 'Look things up through Claude Code again'
-                : 'Stop the hidden session; Jira is read with the API token, if you connected one'
+                ? 'Use Jira through Claude Code again'
+                : 'Stop the hidden session; Jira is used with the API token, if you connected one'
             }
             onClick={() => void window.claudeTerm.setAppSettings({ claudeRelay: paused })}
           >
@@ -71,8 +71,9 @@ export function ConnectionsWindow(): React.JSX.Element {
           </button>
         </div>
         <div className="connections-about dim">
-          A hidden Claude Code session looks things up in Jira with Claude&apos;s own sign-in. It
-          only reads, and no model sees the calls or the answers.
+          A hidden Claude Code session uses Jira with Claude&apos;s own sign-in. It can look things
+          up, book hours, and move or assign a ticket when you ask for that; no model sees the calls
+          or the answers.
           {view.state === 'signin' && (
             <div className="tone-orange">
               Run <code>/mcp</code> in a Claude session to sign in to Atlassian, then Restart.
@@ -91,7 +92,7 @@ export function ConnectionsWindow(): React.JSX.Element {
           )}
         </div>
         <div className="connections-log">
-          {view.calls.length === 0 && <div className="dim">No lookups yet.</div>}
+          {view.calls.length === 0 && <div className="dim">No calls yet.</div>}
           {view.calls.length > 0 && (
             <table>
               <thead>
@@ -113,6 +114,7 @@ export function ConnectionsWindow(): React.JSX.Element {
                       <td>{c.via === 'claude' ? 'Claude' : 'API token'}</td>
                       <td title={c.detail}>
                         {c.what}
+                        {c.change && <span className="tone-orange"> · change</span>}
                         <div className="dim connections-detail">{c.detail}</div>
                       </td>
                       <td>{c.ms === null ? '…' : `${c.ms} ms`}</td>

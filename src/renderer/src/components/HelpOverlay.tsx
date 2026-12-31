@@ -190,8 +190,8 @@ function HowTo(): React.JSX.Element {
         <Keys k="links">Branch → repo · ticket → Jira · CI / Actions / Releases / Downloads</Keys>
         <Keys k="● CI">Dot on a CI link = live build state (green / red / pulsing)</Keys>
         <Keys k="Connections">
-          Status bar chip — what claude-term looks up through Claude&apos;s own sign-in; pause or
-          restart it there (also in ⌘K)
+          Status bar chip — what claude-term does in Jira through Claude&apos;s own sign-in; pause
+          or restart it there (also in ⌘K)
         </Keys>
         <Keys k="🕐">Activity hours (tab bar, top right) — engaged time per ticket</Keys>
         <Keys k="⌘K">
@@ -461,12 +461,13 @@ function Guide(): React.JSX.Element {
       <section>
         <h3>Connections</h3>
         <p>
-          Jira is read with Claude Code&apos;s own Atlassian sign-in, through a hidden Claude
-          session that starts with the first lookup. It may only run a fixed list of lookups, and no
-          model sees them. The <b>Connections</b> chip in the status bar (or ⌘K) shows its state and
-          every call: who asked, what for, and what came back (click a row). While it is paused or
-          can&apos;t connect, Jira is read with the API token, if you connected one; booking hours
-          and moving tickets always use that token.
+          Jira is used with Claude Code&apos;s own Atlassian sign-in, through a hidden Claude
+          session that starts with the first call. It may only look tickets and hours up, book
+          hours, and move or assign a ticket, and no model sees the calls. The <b>Connections</b>{' '}
+          chip in the status bar (or ⌘K) shows its state and every call: who asked, what for, and
+          what came back (click a row). While it is paused or can&apos;t connect, the API token is
+          used, if you connected one. A change that got no answer is never sent again: check Jira
+          first.
         </p>
       </section>
       <section>
@@ -476,12 +477,12 @@ function Guide(): React.JSX.Element {
           the ticket the work was for: the branch of the repo a tool touched, a ticket a Jira, PR or
           git call named (a lookup only for that turn), or the session&apos;s ticket in the
           ai-commander tracker; subagents count on their own. The 🕐 view aggregates it per day and
-          per MTX ticket; connect a Jira API token once and book the suggested worklogs straight
-          from the panel — already-booked entries show a ✓. The suggested day total is the workday
-          itself: only work checkouts count, short breaks are included, and parallel sessions count
-          once. Booking a day <b>settles</b> it up to its last activity, whatever you booked it as,
-          so 12h of tracked time booked as 8h leaves nothing to book — only work done after that
-          window comes back as unbooked.
+          per MTX ticket; book the suggested worklogs straight from the panel, through Claude&apos;s
+          sign-in or a Jira API token — already-booked entries show a ✓. The suggested day total is
+          the workday itself: only work checkouts count, short breaks are included, and parallel
+          sessions count once. Booking a day <b>settles</b> it up to its last activity, whatever you
+          booked it as, so 12h of tracked time booked as 8h leaves nothing to book — only work done
+          after that window comes back as unbooked.
         </p>
       </section>
       <section>

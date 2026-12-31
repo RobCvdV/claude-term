@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RelayView } from '../shared/relay'
-import { answerData, McpRelay, type RelayRequest } from './mcp-relay'
+import { answerData, McpRelay, refusalOf, type RelayError, type RelayRequest } from './mcp-relay'
 
 const SEARCH: RelayRequest = {
   service: 'jira',
@@ -60,7 +60,7 @@ describe('McpRelay', () => {
   })
 
   it('refuses a tool that is not on the list, without starting a session', async () => {
-    for (const tool of ['executeWrite', 'executeRead', 'editJiraIssue']) {
+    for (const tool of ['executeWrite', 'executeRead', 'deleteJiraIssue']) {
       await expect(relay.call({ ...SEARCH, tool })).rejects.toThrow(/not on the relay's list/)
     }
     expect(sessions).toHaveLength(0)
@@ -128,6 +128,48 @@ describe('McpRelay', () => {
     expect(sessions[0].stopped).toBe(true)
   })
 
+  it('tells a call that was never sent from one that may have run', async () => {
+    const outcome = (): Promise<string> =>
+      relay.call(SEARCH).then(
+        () => 'ok',
+        (e: RelayError) => e.outcome
+      )
+    const unsent = outcome()
+    await launched()
+    relay.restart()
+    expect(await unsent).toBe('unsent')
+
+    await launched(2)
+    const cut = outcome()
+    await next()
+    relay.restart()
+    expect(await cut).toBe('unknown')
+
+    await launched(3)
+    const refused = outcome()
+    const thrown = outcome()
+    const { jobs } = await next()
+    await post('/done', { id: jobs[0].id, isError: true, data: 'no permission' })
+    await post('/done', { id: jobs[1].id, isError: true, error: 'connection lost', lost: true })
+    expect(await refused).toBe('failed')
+    expect(await thrown).toBe('unknown')
+
+    relay.setEnabled(false)
+    expect(await outcome()).toBe('unsent')
+  })
+
+  it('marks a change in the log, under the name of its operation', async () => {
+    void relay
+      .call({
+        ...SEARCH,
+        tool: 'executeWrite',
+        args: { name: 'addOrEditJiraIssueWorklog', inputs: { issueIdOrKey: 'A-1' } }
+      })
+      .catch(() => {})
+    expect(relay.view().calls[0]).toMatchObject({ what: 'addOrEditJiraIssueWorklog', change: true })
+    await launched()
+  })
+
   it('while paused stops the session and starts none', async () => {
     const asked = expect(relay.call(SEARCH)).rejects.toThrow('paused')
     await launched()
@@ -160,7 +202,7 @@ describe('McpRelay', () => {
   })
 
   it('logs calls made with our own token, failures too', async () => {
-    const call = { who: 'Move ticket', service: 'jira', what: 'POST /x', detail: '', via: 'token' }
+    const call = { who: 'Move ticket', service: 'jira', what: 'POST /x', detail: '', change: true }
     await relay.record({ ...call, via: 'token' }, async () => 'done')
     await relay
       .record({ ...call, via: 'token' }, () => Promise.reject(new Error('Jira 403')))
@@ -179,5 +221,31 @@ describe('answerData', () => {
       a: 2
     })
     expect(answerData({ content: [{ type: 'text', text: 'oops' }] })).toBe('oops')
+  })
+})
+
+describe('refusalOf', () => {
+  const answer = (message: string, statusCode: number): object => ({
+    error: true,
+    message,
+    statusCode
+  })
+
+  it("puts Jira's own words first", () => {
+    const body = { errorMessages: ['No such issue.'], errors: { timeSpent: 'Too short.' } }
+    expect(refusalOf(answer(JSON.stringify(body), 404))).toEqual({
+      why: 'No such issue. Too short.',
+      certain: true
+    })
+    expect(refusalOf(answer('Slow down', 429))).toEqual({ why: 'Slow down', certain: true })
+  })
+
+  it('is not certain after a server error', () => {
+    expect(refusalOf(answer('Bad gateway', 502))).toEqual({ why: 'Bad gateway', certain: false })
+  })
+
+  it('keeps text, and anything else as it came', () => {
+    expect(refusalOf('bad JQL')).toEqual({ why: 'bad JQL', certain: true })
+    expect(refusalOf({ a: 1 })).toEqual({ why: '{"a":1}', certain: true })
   })
 })

@@ -67,7 +67,7 @@ export function JiraConnectBar({
     setError(null)
     window.claudeTerm.jiraConnect(email, token).then((r) => {
       setBusy(false)
-      if (r.ok) onConnected({ connected: true, email: email.trim() })
+      if (r.ok) void window.claudeTerm.jiraStatus().then(onConnected)
       else setError(r.error ?? 'Could not connect')
     })
   }
@@ -144,9 +144,11 @@ export function ActivityOverview({ onClose, onFillPrompt }: Props): React.JSX.El
     void window.claudeTerm.jiraStatus().then(setJira)
   }, [])
 
+  const usable = !!jira && (jira.connected || jira.claude)
+
   // What's already in Jira for this range; non-blocking (report renders first).
   const refreshBooked = useCallback((): void => {
-    if (!jira?.connected) return
+    if (!usable) return
     window.claudeTerm.jiraBooked(RANGE_DAYS[range]).then((r) => {
       if (r.ok) {
         setBooked(r.booked)
@@ -154,15 +156,17 @@ export function ActivityOverview({ onClose, onFillPrompt }: Props): React.JSX.El
       } else {
         setBooked(null)
         setBookedErr(r.error)
+        // Claude's sign-in may turn out not to work: then offer the token form
+        void window.claudeTerm.jiraStatus().then(setJira)
       }
     })
-  }, [jira?.connected, range])
+  }, [usable, range])
 
   useEffect(() => refreshBooked(), [refreshBooked])
 
   const disconnect = (): void => {
     void window.claudeTerm.jiraDisconnect().then(() => {
-      setJira({ connected: false })
+      void window.claudeTerm.jiraStatus().then(setJira)
       setBooked(null)
       setBookedErr(null)
     })
@@ -243,13 +247,25 @@ export function ActivityOverview({ onClose, onFillPrompt }: Props): React.JSX.El
               </button>
             ))}
           </div>
+          {jira?.claude && !jira.connected && (
+            <span className="jira-status" title="Through Claude Code's sign-in — see Connections">
+              Jira ✓
+            </span>
+          )}
           {jira?.connected && (
-            <span className="jira-status" title={jira.email}>
+            <span
+              className="jira-status"
+              title={
+                jira.claude
+                  ? `Through Claude Code's sign-in; the API token of ${jira.email} is the fallback`
+                  : jira.email
+              }
+            >
               Jira ✓
               <button
                 className="jira-disconnect"
                 onClick={disconnect}
-                title={`Disconnect ${jira.email}`}
+                title={`Remove the API token of ${jira.email}`}
               >
                 disconnect
               </button>
@@ -258,7 +274,7 @@ export function ActivityOverview({ onClose, onFillPrompt }: Props): React.JSX.El
         </div>
 
         <div className="activity-body">
-          {jira !== null && !jira.connected && <JiraConnectBar onConnected={setJira} />}
+          {jira !== null && !usable && <JiraConnectBar onConnected={setJira} />}
           {bookedErr && <div className="jira-connect-error">Jira: {bookedErr}</div>}
 
           {loading ? (
@@ -272,7 +288,7 @@ export function ActivityOverview({ onClose, onFillPrompt }: Props): React.JSX.El
                 report={report!}
                 logged={logged}
                 booked={booked}
-                jiraConnected={jira?.connected ?? false}
+                jiraConnected={usable}
                 onRefreshBooked={refreshBooked}
                 onFillPrompt={onFillPrompt}
                 onClose={onClose}
