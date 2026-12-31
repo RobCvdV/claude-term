@@ -1,8 +1,7 @@
 import { createServer, Server } from 'http'
 import { randomBytes } from 'crypto'
-import { execFile } from 'child_process'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'fs'
-import { basename, join } from 'path'
+import { basename } from 'path'
 import type {
   ActivityState,
   CiInfo,
@@ -16,10 +15,9 @@ import type {
   TabStatus,
   TurnActivity
 } from '../shared/types'
-import { isTrunkBranch, parseRemote } from '../shared/repo-links'
+import { parseRemote } from '../shared/repo-links'
 import { statusFolders } from '../shared/status-folders'
-import { branchPullRequest } from './pr-links'
-import { ticketStatus } from './ticket-status'
+import { gitInfo } from './git-info'
 import {
   backgroundWork,
   restoredWork,
@@ -41,6 +39,12 @@ import type { ParkedResponse } from './companion/parked-prompts'
 
 const GIT_CACHE_MS = 5_000
 const GIT_TIMER_MS = 10_000
+/** a quiet tab's folders, which something else may have changed */
+const GIT_QUIET_MS = 60_000
+/** work this short ago may still show up in git */
+const STIRRED_MS = 15_000
+/** background work that only waits */
+const WAITS = new Set(['wakeup', 'monitor'])
 const ATTACH_TIMER_MS = 3_000
 
 /** A tab hosting an attached background agent. Its hooks/statusline carry the
@@ -84,6 +88,8 @@ interface TabState {
    *  re-armed every time the tab drops back to a plain terminal. */
   homeUnclaimed: boolean
   gitFetchedAt: number
+  /** when something last happened in the tab that can change files */
+  stirredAt: number
   /** Between the mod's turn.start and turn.complete. */
   turnRunning?: boolean
   /** the command the tab's shell is running (zsh preexec → precmd) */
@@ -497,6 +503,7 @@ export class StatusServer {
       })
       const prev = tab.status.activity
       if (next === prev) continue
+      this.stir(tabId)
       tab.status.busySince = next === 'busy' ? Date.now() : null
       tab.status.activity = next
       this.onUpdate(tab.status)
@@ -516,6 +523,7 @@ export class StatusServer {
       cwd,
       homeUnclaimed,
       gitFetchedAt: 0,
+      stirredAt: Date.now(),
       status: {
         tabId,
         claudeActive: false,
@@ -556,6 +564,7 @@ export class StatusServer {
 
   /** The tab's shell started a command, or (null) is back at its prompt. */
   setShellCommand(tabId: TabId, command: string | null): void {
+    this.stir(tabId)
     const tab = this.tabs.get(tabId)
     if (!tab || this.frozen) return
     tab.shellCommand = command ? { command, since: Date.now() } : null
@@ -967,6 +976,7 @@ export class StatusServer {
   // (a new session after /clear, compaction, or restart), and gating activity
   // on a "first id wins" rule left the dot stuck busy on the tab's own turns.
   private handleHook(tabId: TabId, evt: HookEvent): void {
+    this.stir(tabId)
     const tab = this.tabs.get(tabId)
     // SessionEnd arrives for every tab while we're quitting; honoring it would
     // erase the very state we're about to persist (see freeze).
@@ -1118,6 +1128,18 @@ export class StatusServer {
     for (const tabId of this.tabs.keys()) void this.refreshGit(tabId)
   }
 
+  /** Something happens in the tab, or you look at it: its folders are read again soon. */
+  stir(tabId: TabId): void {
+    const tab = this.tabs.get(tabId)
+    if (tab) tab.stirredAt = Date.now()
+  }
+
+  private isStirring(tab: TabState, now: number): boolean {
+    const working =
+      tab.status.activity === 'busy' || (tab.background ?? []).some((w) => !WAITS.has(w.kind))
+    return working || now - tab.stirredAt < STIRRED_MS
+  }
+
   private async refreshGit(tabId: TabId): Promise<void> {
     const tab = this.tabs.get(tabId)
     if (!tab || this.frozen) return
@@ -1125,11 +1147,17 @@ export class StatusServer {
     if (now - tab.gitFetchedAt < GIT_CACHE_MS) return
     tab.gitFetchedAt = now
     const cwd = tab.cwd
-    const git = await gitInfo(cwd)
+    const maxAge = this.isStirring(tab, now) ? GIT_CACHE_MS : GIT_QUIET_MS
+    let git: GitInfo | null
+    try {
+      git = await gitInfo(cwd, maxAge)
+    } catch {
+      return // no answer in time: what's shown stays
+    }
     const current = this.tabs.get(tabId)
     // the tab moved on while this ran: the next refresh reads the new folder
     if (!current || current.cwd !== cwd) return
-    const extras = await extraRepoStatuses(current.status, git)
+    const extras = await extraRepoStatuses(current.status, git, maxAge)
     // recency feed for the ⌘K recent-branches list; before the change check so
     // an unchanged checkout still counts as "worked on today"
     if (git?.branch) this.onBranchSeen(current.cwd, git.branch)
@@ -1154,105 +1182,22 @@ function remoteKey(git: GitInfo | null): string | null {
  * a /cd move) that is a git repo with a remote different from the tab's own.
  * Existing CI results are carried over so a git refresh doesn't blank the dot.
  */
-async function extraRepoStatuses(status: TabStatus, cwdGit: GitInfo | null): Promise<RepoStatus[]> {
+async function extraRepoStatuses(
+  status: TabStatus,
+  cwdGit: GitInfo | null,
+  maxAgeMs: number
+): Promise<RepoStatus[]> {
   const cwdKey = remoteKey(cwdGit)
   const seen = new Set(cwdKey ? [cwdKey] : [])
-  const prevCi = new Map(status.extraRepos.map((r) => [r.root, r.ci]))
+  const prev = new Map(status.extraRepos.map((r) => [r.root, r]))
   const out: RepoStatus[] = []
   for (const { path } of statusFolders(status).others) {
     if (!existsSync(path)) continue
-    const git = await gitInfo(path)
+    const git = await gitInfo(path, maxAgeMs).catch(() => prev.get(path)?.git ?? null)
     const key = remoteKey(git)
     if (!git || !key || seen.has(key)) continue
     seen.add(key)
-    out.push({ root: path, git, ci: prevCi.get(path) ?? null })
+    out.push({ root: path, git, ci: prev.get(path)?.ci ?? null })
   }
   return out
-}
-
-function runGit(cwd: string, args: string[]): Promise<string | null> {
-  return new Promise((resolve) => {
-    execFile(
-      'git',
-      ['--no-optional-locks', '-C', cwd, ...args],
-      { timeout: 4_000, encoding: 'utf8' },
-      (err, stdout) => resolve(err ? null : stdout.trim())
-    )
-  })
-}
-
-/** origin's URL, falling back to the repo's first remote whatever its name —
- *  a repo remoted as e.g. "BitBucket" is still part of the workspace. */
-export async function firstRemoteUrl(cwd: string): Promise<string | null> {
-  const origin = await runGit(cwd, ['remote', 'get-url', 'origin'])
-  if (origin) return origin
-  const first = (await runGit(cwd, ['remote']))?.split('\n')[0]?.trim()
-  return first ? runGit(cwd, ['remote', 'get-url', first]) : null
-}
-
-/** Commits on HEAD that origin's main branch lacks; null without such a branch. */
-async function aheadOfMain(cwd: string): Promise<number | null> {
-  const head = await runGit(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])
-  for (const ref of [head, 'origin/main', 'origin/master']) {
-    if (!ref) continue
-    const count = await runGit(cwd, ['rev-list', '--count', `${ref}..HEAD`])
-    if (count !== null) return parseInt(count, 10) || 0
-  }
-  return null
-}
-
-/** Commits on HEAD that `commit` lacks; null when `commit` isn't here. */
-async function countAfter(cwd: string, commit: string): Promise<number | null> {
-  const count = await runGit(cwd, ['rev-list', '--count', `${commit}..HEAD`])
-  return count === null ? null : parseInt(count, 10) || 0
-}
-
-export async function gitInfo(cwd: string): Promise<GitInfo | null> {
-  const branch = await runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])
-  if (branch === null) return null
-  const [porcelain, upstream, remoteUrl, topLevel] = await Promise.all([
-    runGit(cwd, ['status', '--porcelain']),
-    runGit(cwd, ['rev-parse', '--abbrev-ref', '@{upstream}']),
-    firstRemoteUrl(cwd),
-    runGit(cwd, ['rev-parse', '--show-toplevel'])
-  ])
-  const changed = porcelain ? porcelain.split('\n').filter(Boolean).length : 0
-  let unpushed = 0
-  if (upstream) {
-    const count = await runGit(cwd, ['rev-list', '--count', `${upstream}..HEAD`])
-    unpushed = count ? parseInt(count, 10) || 0 : 0
-  }
-  let behind = 0
-  if (branch !== 'main') {
-    for (const ref of ['main', 'origin/main']) {
-      const count = await runGit(cwd, ['rev-list', '--count', `HEAD..${ref}`])
-      if (count !== null) {
-        behind = parseInt(count, 10) || 0
-        break
-      }
-    }
-  }
-  // a trunk branch with an upstream (develop) is measured against it, not main
-  const ahead =
-    upstream && isTrunkBranch(branch) && branch !== 'HEAD' ? unpushed : await aheadOfMain(cwd)
-  const repo = parseRemote(remoteUrl ?? '')
-  const prs = repo ? branchPullRequest(cwd, repo, branch) : null
-  const mergedHead = prs?.merged?.head
-  const afterMerge = mergedHead ? await countAfter(cwd, mergedHead) : null
-  const pr = prs?.pr ?? null
-  return {
-    branch,
-    changed,
-    unpushed,
-    behind,
-    remoteUrl: remoteUrl ?? '',
-    prUrl: pr?.url ?? null,
-    pr,
-    mergedPr: prs?.merged ?? null,
-    prKnown: prs?.known ?? !repo,
-    ahead,
-    afterMerge,
-    ticket: ticketStatus(branch),
-    hasWorkflows: topLevel ? existsSync(join(topLevel, '.github', 'workflows')) : false
-  }
 }

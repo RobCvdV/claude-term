@@ -350,7 +350,7 @@ describe('firstRemoteUrl (real git)', () => {
     const { tmpdir } = await import('os')
     const { join } = await import('path')
     const { execFileSync } = await import('child_process')
-    const { firstRemoteUrl } = await import('./status-server')
+    const { firstRemoteUrl } = await import('./git-info')
 
     const base = mkdtempSync(join(tmpdir(), 'ct-remote-'))
     const make = (name: string, remotes: [string, string][]): string => {
