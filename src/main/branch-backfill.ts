@@ -1,4 +1,5 @@
 import { execFile } from 'child_process'
+import { findOnPath } from './find-on-path'
 
 /** A branch sighting recovered from a repo's reflog. */
 export interface ReflogBranch {
@@ -35,7 +36,7 @@ export function parseReflog(output: string): ReflogBranch[] {
 export function reflogBranches(root: string): Promise<ReflogBranch[]> {
   return new Promise((resolve) => {
     execFile(
-      'git',
+      findOnPath('git'),
       [
         '--no-optional-locks',
         '-C',

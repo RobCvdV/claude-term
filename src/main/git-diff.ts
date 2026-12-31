@@ -3,6 +3,7 @@ import { realpathSync } from 'fs'
 import { basename, dirname, join, relative, resolve } from 'path'
 
 import type { ChangedFile, FileChangeKind } from '../shared/types'
+import { findOnPath } from './find-on-path'
 
 /** The working tree against HEAD: what changed, and each file's two sides. */
 
@@ -13,7 +14,7 @@ const MAX_DIFF_BYTES = 2_000_000
 export function git(cwd: string, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(
-      'git',
+      findOnPath('git'),
       ['-C', cwd, ...args],
       { timeout: TIMEOUT_MS, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
       (err, stdout) => resolve(err ? null : stdout)

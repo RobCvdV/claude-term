@@ -5,6 +5,7 @@ import { basename, join, resolve } from 'path'
 import { claudeConfigDir } from './claude-dir'
 
 import type { BranchRef, SlashCommand } from '../shared/types'
+import { findOnPath } from './find-on-path'
 
 const CACHE_TTL_MS = 30_000
 const FILE_CACHE_TTL_MS = 15_000
@@ -181,7 +182,7 @@ export async function listFiles(cwd: string): Promise<string[]> {
 function gitListFiles(cwd: string): Promise<string[] | null> {
   return new Promise((resolve) => {
     execFile(
-      'git',
+      findOnPath('git'),
       ['-C', cwd, 'ls-files', '--cached', '--others', '--exclude-standard'],
       { timeout: 5_000, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' },
       (err, stdout) => resolve(err ? null : stdout.split('\n').filter(Boolean))
@@ -324,7 +325,7 @@ function gitBranchRows(cwd: string): Promise<string> {
     // local branches, most-recently-committed first, each with the email of
     // whoever wrote its newest commit
     execFile(
-      'git',
+      findOnPath('git'),
       [
         '-C',
         cwd,
@@ -341,7 +342,7 @@ function gitBranchRows(cwd: string): Promise<string> {
 function gitUserEmail(cwd: string): Promise<string> {
   return new Promise((resolve) => {
     execFile(
-      'git',
+      findOnPath('git'),
       ['-C', cwd, 'config', 'user.email'],
       { timeout: 5_000, encoding: 'utf8' },
       (err, stdout) => resolve(err ? '' : stdout.trim())

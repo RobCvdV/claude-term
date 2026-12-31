@@ -197,6 +197,7 @@ import type {
   WorklogPlan,
   WorklogPlanEntry
 } from '../shared/types'
+import { findOnPath } from './find-on-path'
 
 /** How often the daily keep-awake times are checked. */
 const AWAKE_TICK_MS = 60_000
@@ -518,7 +519,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     const tabs = status.backgroundShells()
     if (tabs.length === 0) return
     execFile(
-      'ps',
+      findOnPath('ps'),
       ['-A', '-ww', '-o', 'pid=,ppid=,command='],
       { maxBuffer: 16 * 1024 * 1024 },
       (err, out) => {

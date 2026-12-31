@@ -6,6 +6,7 @@ import { mainClone, mainRef } from './worktree-set'
 import { readySet, type InUse } from './worktree-ready'
 import { worktreeNote } from './work-start-data'
 import { setupFor } from './worktree-setup'
+import { findOnPath } from './find-on-path'
 
 /** Ask what a second session in a folder should do; `open` when its tab already runs. */
 export async function askClash(
@@ -50,7 +51,9 @@ export function isClean(dir: string): boolean {
   try {
     const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' }
     const opts = { cwd: dir, env, timeout: 2_000, encoding: 'utf8' as const }
-    return execFileSync('git', ['status', '--porcelain'], { ...opts, stdio: 'pipe' }) === ''
+    return (
+      execFileSync(findOnPath('git'), ['status', '--porcelain'], { ...opts, stdio: 'pipe' }) === ''
+    )
   } catch {
     return false
   }

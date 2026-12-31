@@ -3,14 +3,19 @@ import type { StartTicketResult } from '../shared/types'
 import { claimTicket, fetchTicket } from './jira-client'
 import { forgetTicket } from './ticket-status'
 import { branchNameFor, findTicketBranch, startPrompt } from './jira-todo-data'
+import { findOnPath } from './find-on-path'
 
 /** git in `cwd`; throws with git's own message. */
 export function git(cwd: string, args: string[], timeout = 10_000): Promise<string> {
   return new Promise((resolve, reject) =>
-    execFile('git', ['-C', cwd, ...args], { timeout, encoding: 'utf8' }, (err, stdout, stderr) =>
-      err
-        ? reject(new Error(gitError(args, (stderr || err.message).trim(), err.killed)))
-        : resolve(stdout.trim())
+    execFile(
+      findOnPath('git'),
+      ['-C', cwd, ...args],
+      { timeout, encoding: 'utf8' },
+      (err, stdout, stderr) =>
+        err
+          ? reject(new Error(gitError(args, (stderr || err.message).trim(), err.killed)))
+          : resolve(stdout.trim())
     )
   )
 }

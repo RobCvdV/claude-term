@@ -5,12 +5,13 @@ import { isTrunkBranch, parseRemote } from '../shared/repo-links'
 import type { GitInfo } from '../shared/types'
 import { branchPullRequest } from './pr-links'
 import { ticketStatus } from './ticket-status'
+import { findOnPath } from './find-on-path'
 
 /** Rejects when git gives no answer in time; null is git saying no. */
 function runGit(cwd: string, args: string[]): Promise<string | null> {
   return new Promise((resolve, reject) => {
     execFile(
-      'git',
+      findOnPath('git'),
       ['--no-optional-locks', '-C', cwd, ...args],
       { timeout: 4_000, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
       (err, stdout) => {
