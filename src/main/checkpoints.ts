@@ -4,6 +4,7 @@ import { join, relative } from 'path'
 
 import type { RevertResult, RevertStep } from '../shared/types'
 import { canonical, repoRoot } from './git-diff'
+import { findOnPath } from './find-on-path'
 
 /**
  * A restore point per turn, so a turn's edits can be undone as a unit.
@@ -20,7 +21,7 @@ const REF_PREFIX = 'refs/claude-term/checkpoint'
 function git(cwd: string, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(
-      'git',
+      findOnPath('git'),
       ['-C', cwd, ...args],
       { timeout: TIMEOUT_MS, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
       (err, stdout) => resolve(err ? null : stdout)
@@ -33,7 +34,7 @@ function git(cwd: string, args: string[]): Promise<string | null> {
 function gitRaw(cwd: string, args: string[]): Promise<Buffer | null> {
   return new Promise((resolve) => {
     execFile(
-      'git',
+      findOnPath('git'),
       ['-C', cwd, ...args],
       { timeout: TIMEOUT_MS, encoding: 'buffer', maxBuffer: 256 * 1024 * 1024 },
       (err, stdout) => resolve(err ? null : (stdout as unknown as Buffer))

@@ -5,6 +5,7 @@ import { openBitbucketPrs } from './bitbucket-prs'
 import { mapBitbucketReviews, mapGithubReviews } from './pr-data'
 import { bitbucketViewer } from './pr-list'
 import { loginShellEnv } from './shell-env'
+import { findOnPath } from './find-on-path'
 
 const POLL_MS = 5 * 60_000
 
@@ -115,7 +116,7 @@ async function githubReviews(): Promise<ReviewItem[]> {
   const env = await loginShellEnv()
   const out = await new Promise<string | null>((resolve) => {
     execFile(
-      'gh',
+      findOnPath('gh', env.PATH),
       [
         'search',
         'prs',

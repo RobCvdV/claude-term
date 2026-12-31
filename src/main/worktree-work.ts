@@ -7,6 +7,7 @@ import type { GitInfo, TabStatus } from '../shared/types'
 import { git } from './git-diff'
 import { gitInfo } from './git-info'
 import { hasNotes, othersIn, setOf, WORKTREES } from './worktree-set'
+import { findOnPath } from './find-on-path'
 
 /** Where the work in a worktree, its whole set included, stands. */
 export interface WorktreeWork {
@@ -131,7 +132,7 @@ function measure(dir: string): Promise<void> {
   if (measuring.has(dir)) return Promise.resolve()
   measuring.add(dir)
   return new Promise((resolve) =>
-    execFile('du', ['-sk', dir], { timeout: 120_000 }, (_err, out) => {
+    execFile(findOnPath('du'), ['-sk', dir], { timeout: 120_000 }, (_err, out) => {
       const kb = parseInt(out, 10)
       if (kb) sizes.set(dir, { kb, at: Date.now() })
       measuring.delete(dir)

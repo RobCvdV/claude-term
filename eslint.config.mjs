@@ -30,6 +30,20 @@ export default defineConfig(
       ...eslintPluginReactRefresh.configs.vite.rules
     }
   },
+  {
+    files: ['src/main/**/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'CallExpression[callee.name=/^(execFile|spawn)(Sync)?$/] > Literal.arguments:first-child[value=/^(git|gh|ps|du)$/]',
+          message: 'Start it with findOnPath(…): by name costs a process per PATH folder on macOS.'
+        }
+      ]
+    }
+  },
   // plain-JS build scripts can't carry TS return-type annotations
   {
     files: ['**/*.mjs'],

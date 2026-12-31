@@ -19,6 +19,7 @@ import {
   jobProgress
 } from './ci-data'
 import { loginShellEnv } from './shell-env'
+import { findOnPath } from './find-on-path'
 
 /**
  * Background CI poller: one fetch per distinct provider+repo+branch per sweep
@@ -213,8 +214,11 @@ async function fetchJenkins(jobUrl: string): Promise<CiResult> {
 
 function gh(cwd: string, env: NodeJS.ProcessEnv, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile('gh', args, { cwd, env, timeout: FETCH_TIMEOUT_MS, encoding: 'utf8' }, (err, stdout) =>
-      resolve(err ? null : stdout)
+    execFile(
+      findOnPath('gh', env.PATH),
+      args,
+      { cwd, env, timeout: FETCH_TIMEOUT_MS, encoding: 'utf8' },
+      (err, stdout) => resolve(err ? null : stdout)
     )
   })
 }

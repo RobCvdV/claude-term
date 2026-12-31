@@ -7,6 +7,7 @@ import { loginShellEnv } from './shell-env'
 import { accountIdFromCommits, mapBitbucketPrs, mapGithubPrs } from './pr-data'
 import { bitbucketCreds, bitbucketGet } from './bitbucket-api'
 import { openBitbucketPrs } from './bitbucket-prs'
+import { findOnPath } from './find-on-path'
 
 /** How long a fetched PR list stays good. */
 const TTL_MS = 60_000
@@ -52,8 +53,11 @@ export async function listOpenPrs(cwd: string, repo: RepoRef): Promise<PrInfo[]>
 
 export function gh(args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('gh', args, { cwd, env, timeout: 15_000, encoding: 'utf8' }, (err, stdout, stderr) =>
-      err ? reject(new Error(stderr || err.message)) : resolve(stdout)
+    execFile(
+      findOnPath('gh', env.PATH),
+      args,
+      { cwd, env, timeout: 15_000, encoding: 'utf8' },
+      (err, stdout, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve(stdout))
     )
   })
 }

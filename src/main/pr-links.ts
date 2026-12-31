@@ -18,6 +18,7 @@ import {
   githubMergedPr
 } from './pr-data'
 import { loginShellEnv } from './shell-env'
+import { findOnPath } from './find-on-path'
 
 /** How long a resolved answer (PR or "no PR") stays good. */
 const TTL_MS = 120_000
@@ -111,7 +112,7 @@ async function githubPr(cwd: string, branch: string): Promise<BranchPr | null> {
   const env = await loginShellEnv()
   const out = await new Promise<string | null>((resolve) => {
     execFile(
-      'gh',
+      findOnPath('gh', env.PATH),
       [
         'pr',
         'list',
@@ -187,7 +188,7 @@ async function githubMerged(cwd: string, branch: string): Promise<MergedPr | nul
   const env = await loginShellEnv()
   const out = await new Promise<string | null>((resolve) => {
     execFile(
-      'gh',
+      findOnPath('gh', env.PATH),
       [
         'pr',
         'list',
