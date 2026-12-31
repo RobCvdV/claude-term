@@ -5,6 +5,7 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   tabKeysPerWindow: true,
   restoreWindowBounds: true,
   awakeUntil: null,
+  awakeScreen: false,
   awakeSchedule: NO_AWAKE_SCHEDULE,
   awakeScheduleApplied: null,
   ciPolling: true,

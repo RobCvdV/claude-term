@@ -820,6 +820,8 @@ export interface AppSettings {
   restoreWindowBounds: boolean
   /** hold off system sleep until then (epoch ms), set by /ct-awake, the awake clock or the schedule */
   awakeUntil: number | null
+  /** a hold keeps the screen on too, so the Mac doesn't lock by itself */
+  awakeScreen: boolean
   /** daily keep-awake times: starting or running inside one holds the Mac awake until its end */
   awakeSchedule: AwakeSchedule
   /** the end of the scheduled time last applied, so a hold you cancelled isn't taken up again */

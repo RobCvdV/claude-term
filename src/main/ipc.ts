@@ -374,8 +374,13 @@ export function createServices(windows: TerminalWindows): AppServices {
   // Awake only until the time /ct-awake set; kept in settings so a restart resumes it.
   const keepAwake = new KeepAwake(
     {
-      start: () => powerSaveBlocker.start('prevent-app-suspension'),
-      stop: (id) => powerSaveBlocker.stop(id)
+      start: (screen) =>
+        powerSaveBlocker.start(screen ? 'prevent-display-sleep' : 'prevent-app-suspension'),
+      stop: (id) => powerSaveBlocker.stop(id),
+      wake: () => {
+        if (process.platform === 'darwin')
+          execFile('/usr/bin/caffeinate', ['-u', '-t', '1'], () => {})
+      }
     },
     () => setAppSettings({ awakeUntil: null })
   )
@@ -395,12 +400,12 @@ export function createServices(windows: TerminalWindows): AppServices {
   // not before ready, and not in a duplicate instance that is quitting
   void app.whenReady().then(() => {
     applySchedule()
-    keepAwake.hold(appSettings().awakeUntil)
+    keepAwake.hold(appSettings().awakeUntil, appSettings().awakeScreen)
     let last = appSettings()
     onAppSettings((s) => {
       const before = last
       last = s
-      keepAwake.hold(s.awakeUntil)
+      keepAwake.hold(s.awakeUntil, s.awakeScreen)
       awakeChanged()
       applySchedule(before)
     })

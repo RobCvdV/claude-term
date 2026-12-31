@@ -2,13 +2,17 @@
 const CHECK_MS = 60_000
 
 export interface PowerBlocker {
-  start: () => number
+  /** `screen` keeps the display on too */
+  start: (screen: boolean) => number
   stop: (id: number) => void
+  /** wake the Mac fully, screen included */
+  wake: () => void
 }
 
 /** Holds off system sleep until a set time, then lets go by itself. */
 export class KeepAwake {
   private id: number | null = null
+  private screen = false
   private until: number | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
 
@@ -23,15 +27,23 @@ export class KeepAwake {
   }
 
   /** Hold until `until` (epoch ms); null or a time already past lets go now. */
-  hold(until: number | null): void {
+  hold(until: number | null, screen = false): void {
     this.clearTimer()
     if (until === null || until <= Date.now()) {
       this.release()
       if (until !== null) this.onExpired()
       return
     }
+    const fresh = this.until === null || this.until <= Date.now()
     this.until = until
-    if (this.id === null) this.id = this.power.start()
+    if (this.id === null || this.screen !== screen) {
+      const old = this.id
+      this.id = this.power.start(screen)
+      this.screen = screen
+      if (old !== null) this.power.stop(old)
+    }
+    // macOS ignores the hold during a dark wake (its short wakes while asleep)
+    if (fresh) this.power.wake()
     this.schedule()
   }
 

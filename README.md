@@ -344,8 +344,8 @@ other tokens are read from your login shell.
   own again. A session that waits for your answer can't move; you can then restart later.
 - `/ct-awake 19:00` (or `2h`), or the status bar's keep-awake clock, keeps the Mac from
   idle-sleeping until then, also across a restart; `/ct-awake off` ends it. The clock also sets
-  daily times that keep it awake by themselves. The display still can sleep, and closing the lid
-  still sleeps.
+  daily times that keep it awake by themselves. The display can still turn off and lock, unless
+  you tick **Keep the screen on too** in the clock. Closing the lid still sleeps.
 - If the shell itself exits, the tab offers **New shell** or **Close tab**.
 
 ### Phone companion
