@@ -1427,7 +1427,9 @@ export function registerIpc(
   ipcMain.on('window:emptied', (e) => windows.emptied(e.sender))
   ipcMain.on('tabs:report', (e, tabs: MissionTab[], activeTab: TabId | null, title: string) => {
     windows.reportTabs(e.sender, tabs, activeTab, title)
-    if (activeTab) ptys.promote(activeTab)
+    if (!activeTab) return
+    ptys.promote(activeTab)
+    status.stir(activeTab)
   })
   ipcMain.on('mission:open', () => services.mission.open())
   ipcMain.on('board:open', () => services.board.open())

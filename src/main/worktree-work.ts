@@ -5,7 +5,7 @@ import { repoStage, worstOf, type RepoStage } from '../shared/session-stage'
 import { isTrunkBranch } from '../shared/repo-links'
 import type { GitInfo, TabStatus } from '../shared/types'
 import { git } from './git-diff'
-import { gitInfo } from './status-server'
+import { gitInfo } from './git-info'
 import { hasNotes, othersIn, setOf, WORKTREES } from './worktree-set'
 
 /** Where the work in a worktree, its whole set included, stands. */
@@ -79,7 +79,7 @@ export async function worktreeWork(root: string, maxAgeMs = RECHECK_MS): Promise
     // merged stays merged for as long as nothing changes in it
     if (hit.work.stage === 'done' || Date.now() - hit.at < age) return hit.work
   }
-  const infos = await Promise.all(paths.map(gitInfo))
+  const infos = await Promise.all(paths.map((p) => gitInfo(p).catch(() => null)))
   const work = combine(paths.map((root, i) => ({ root, info: infos[i], notes: notes[i] })))
   judged.set(root, { key, at: Date.now(), work })
   return work
