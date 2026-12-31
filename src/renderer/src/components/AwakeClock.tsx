@@ -144,7 +144,7 @@ export function AwakeClock(): React.JSX.Element {
         onClick={() => (open ? setOpen(false) : show())}
         title={
           until
-            ? `The Mac stays awake until ${label}${scheduled ? ' (today’s set time)' : ''} — click to change or let it sleep`
+            ? `The Mac${settings.awakeScreen ? ' and its screen stay' : ' stays'} awake until ${label}${scheduled ? ' (today’s set time)' : ''} — click to change or let it sleep`
             : 'The Mac may sleep — click to keep it awake'
         }
       >
@@ -190,6 +190,19 @@ export function AwakeClock(): React.JSX.Element {
               Let it sleep now
             </button>
           )}
+          <label
+            className="awake-day"
+            title="Off: the screen may turn off and lock while the Mac stays awake"
+          >
+            <input
+              type="checkbox"
+              checked={settings.awakeScreen}
+              onChange={(e) =>
+                void window.claudeTerm.setAppSettings({ awakeScreen: e.target.checked })
+              }
+            />
+            <span>Keep the screen on too</span>
+          </label>
           <div className="pr-group">Every day, keep it awake</div>
           {AWAKE_WEEK.map((day) => (
             <DayRow

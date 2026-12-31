@@ -5,7 +5,16 @@ describe('KeepAwake', () => {
   let started = 0
   let stopped: number[] = []
   let expired = 0
-  const power = { start: () => ++started, stop: (id: number) => stopped.push(id) }
+  let screens: boolean[] = []
+  let woken = 0
+  const power = {
+    start: (screen: boolean) => {
+      screens.push(screen)
+      return ++started
+    },
+    stop: (id: number) => stopped.push(id),
+    wake: () => woken++
+  }
   const make = (): KeepAwake => new KeepAwake(power, () => expired++)
 
   beforeEach(() => {
@@ -14,6 +23,8 @@ describe('KeepAwake', () => {
     started = 0
     stopped = []
     expired = 0
+    screens = []
+    woken = 0
   })
   afterEach(() => vi.useRealTimers())
 
@@ -66,5 +77,50 @@ describe('KeepAwake', () => {
     vi.advanceTimersByTime(2 * 3600_000)
     expect(expired).toBe(0)
     expect(stopped).toEqual([1])
+  })
+  it('wakes the Mac when a hold starts: one taken while half-awake holds nothing', () => {
+    const k = make()
+    k.hold(Date.now() + 3600_000)
+    expect(woken).toBe(1)
+    k.hold(Date.now() + 2 * 3600_000)
+    expect(woken).toBe(1)
+    k.hold(null)
+    k.hold(Date.now() - 1)
+    expect(woken).toBe(1)
+  })
+
+  it('wakes it too when the new time replaces one that ran out during a sleep', () => {
+    const k = make()
+    k.hold(Date.now() + 3600_000)
+    vi.setSystemTime(Date.now() + 15 * 3600_000)
+    k.hold(Date.now() + 10 * 3600_000)
+    expect(woken).toBe(2)
+    expect(k.holding).toBe(true)
+  })
+
+  it('leaves the screen alone unless asked to keep it on', () => {
+    const k = make()
+    k.hold(Date.now() + 3600_000)
+    expect(screens).toEqual([false])
+    k.hold(null)
+    k.hold(Date.now() + 3600_000, true)
+    expect(screens).toEqual([false, true])
+  })
+
+  it('the screen switch takes effect during a hold, and never leaves two', () => {
+    const k = make()
+    const until = Date.now() + 3600_000
+    k.hold(until)
+    k.hold(until, true)
+    expect(screens).toEqual([false, true])
+    expect(stopped).toEqual([1])
+    k.hold(until, true)
+    expect(started).toBe(2)
+    k.hold(until, false)
+    expect(stopped).toEqual([1, 2])
+    expect(woken).toBe(1)
+    vi.advanceTimersByTime(3600_000)
+    expect(stopped).toEqual([1, 2, 3])
+    expect(k.holding).toBe(false)
   })
 })

@@ -215,9 +215,10 @@ function Guide(): React.JSX.Element {
           into the wrong project. During an update, sessions that are working go on in the
           background and start their monitors again; one that waits for your answer can&apos;t, and
           you can restart later. <code>/ct-awake 19:00</code> keeps the Mac from sleeping until
-          then, also across a restart (the display still may, and closing the lid still sleeps). The
-          little clock in the status bar shows until when; click it to pick another time, let the
-          Mac sleep, or set times each day that keep it awake whenever claude-term runs then.
+          then, also across a restart (the display may still turn off and lock unless you tick{' '}
+          <i>Keep the screen on too</i> in the clock, and closing the lid still sleeps). The little
+          clock in the status bar shows until when; click it to pick another time, let the Mac
+          sleep, or set times each day that keep it awake whenever claude-term runs then.
         </p>
       </section>
       <section>
