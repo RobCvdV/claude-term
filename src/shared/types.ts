@@ -832,9 +832,11 @@ export interface AppSettings {
   reviewQueue: boolean
   /** model for "Edit selection with Claude" — Sonnet edits better, Haiku answers faster */
   claudeEditModel: 'sonnet' | 'haiku'
-  /** look up the branch ticket's Jira status in the background — reads the
-   *  token from the keychain, which can prompt endlessly on some macOS setups */
+  /** look up the branch ticket's Jira status in the background — without the Claude
+   *  connection it reads the token from the keychain, which can prompt endlessly */
   jiraTicketStatus: boolean
+  /** look Jira up through a hidden Claude Code session, on its own sign-in */
+  claudeRelay: boolean
   notify: NotifySettings
   workContexts: WorkContext[]
   board: BoardView

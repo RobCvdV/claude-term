@@ -4,6 +4,7 @@ import {
   actionsJobDone,
   circleCiCiState,
   circleJobDone,
+  jenkinsAuth,
   jenkinsCiState,
   jenkinsProgress,
   jobProgress
@@ -62,5 +63,27 @@ describe('build progress', () => {
       detail: '1/3 jobs'
     })
     expect(jobProgress([], circleJobDone)).toBeUndefined()
+  })
+})
+
+describe('jenkinsAuth', () => {
+  const url = 'https://ci.example.nl/job/x/'
+  const plugin = {
+    DEV_BUILD_JENKINS_URL: 'https://ci.example.nl',
+    DEV_BUILD_JENKINS_USER: 'me',
+    DEV_BUILD_JENKINS_TOKEN: 't'
+  }
+  const basic = (s: string): string => `Basic ${Buffer.from(s).toString('base64')}`
+
+  it("prefers our own login, else takes the dev-build plugin's", () => {
+    expect(jenkinsAuth({ JENKINS_USER: 'a', JENKINS_TOKEN: 'b', ...plugin }, url)).toBe(
+      basic('a:b')
+    )
+    expect(jenkinsAuth(plugin, url)).toBe(basic('me:t'))
+    expect(jenkinsAuth({}, url)).toBeNull()
+  })
+
+  it("never sends the plugin's login to another server", () => {
+    expect(jenkinsAuth(plugin, 'https://ci.other.nl/job/x/')).toBeNull()
   })
 })

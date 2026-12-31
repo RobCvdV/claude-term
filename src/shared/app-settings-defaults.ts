@@ -12,6 +12,7 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   reviewQueue: true,
   claudeEditModel: 'sonnet',
   jiraTicketStatus: false,
+  claudeRelay: true,
   notify: {
     enabled: true,
     onlyWhenUnfocused: false,

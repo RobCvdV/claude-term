@@ -12,7 +12,9 @@ export const WINDOW_KIND = {
   /** every tab at a glance, in a window of its own */
   mission: 'Mission control',
   /** open work across Jira, Bitbucket and GitHub */
-  board: 'Work board'
+  board: 'Work board',
+  /** what the hidden Claude session looks up */
+  connections: 'Connections'
 } as const
 
 /** `Kind — part — part`, dropping the parts that are empty. */

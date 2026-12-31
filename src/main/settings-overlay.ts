@@ -6,7 +6,7 @@ import { resolveClaudePath } from './shell-env'
 import type { WorktreeSet } from './worktree-set'
 
 let forwarderPath: string | null = null
-let bridgeModPath: string | null = null
+const modPaths = new Map<string, string>()
 
 /**
  * Packaged apps can't exec scripts from inside app.asar, so install the
@@ -24,20 +24,31 @@ export function installForwarder(): string {
   return dest
 }
 
+const MOD_FILES = {
+  'term-bridge': ['.claude-plugin/plugin.json', 'hooks/hooks.json', 'hooks/register.ts'],
+  'mcp-relay': [
+    '.claude-plugin/plugin.json',
+    'hooks/hooks.json',
+    'hooks/register.ts',
+    'hooks/allowed.ts'
+  ]
+}
+
 /**
- * Install the term-bridge mod (resources/term-bridge) into userData, where
+ * Install one of our mods (resources/<name>) into userData, where
  * `claude --plugin-dir` can load it: a plugin dir inside app.asar can't be read
  * by the CLI.
  */
-export function installBridgeMod(): string {
-  if (bridgeModPath) return bridgeModPath
-  const source = join(__dirname, '../../resources/term-bridge')
-  const dest = join(app.getPath('userData'), 'term-bridge')
-  for (const file of ['.claude-plugin/plugin.json', 'hooks/hooks.json', 'hooks/register.ts']) {
+export function installMod(name: keyof typeof MOD_FILES): string {
+  const known = modPaths.get(name)
+  if (known) return known
+  const source = join(__dirname, '../../resources', name)
+  const dest = join(app.getPath('userData'), name)
+  for (const file of MOD_FILES[name]) {
     mkdirSync(dirname(join(dest, file)), { recursive: true })
     copyFileSync(join(source, file), join(dest, file))
   }
-  bridgeModPath = dest
+  modPaths.set(name, dest)
   return dest
 }
 
@@ -54,7 +65,7 @@ export function installBridgeMod(): string {
  */
 export async function setupClaudeLauncher(shell: string): Promise<Record<string, string>> {
   const realClaude = await resolveClaudePath()
-  const mod = installBridgeMod()
+  const mod = installMod('term-bridge')
   const dir = app.getPath('userData')
 
   if (basename(shell).includes('zsh')) {

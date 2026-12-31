@@ -234,6 +234,8 @@ export interface AppServices {
   mission: PanelWindow
   /** the Work board: open work across Jira, Bitbucket and GitHub */
   board: PanelWindow
+  /** what the hidden Claude session looks up */
+  connections: PanelWindow
   /** send to every app-wide panel (Mission control, Work board) */
   sendPanels: (channel: string, ...args: unknown[]) => void
   /** What restarted sessions still have to hear about the restart. */
@@ -648,6 +650,11 @@ export function createServices(windows: TerminalWindows): AppServices {
     () => join(app.getPath('userData'), 'board-window.json'),
     () => windows.quitting
   )
+  const connections = new PanelWindow(
+    { title: WINDOW_KIND.connections, query: '?connections=1' },
+    () => join(app.getPath('userData'), 'connections-window.json'),
+    () => windows.quitting
+  )
   const sendPanels = (channel: string, ...args: unknown[]): void => {
     mission.send(channel, ...args)
     board.send(channel, ...args)
@@ -787,6 +794,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     sessionClock,
     mission,
     board,
+    connections,
     sendPanels,
     ptys,
     status,
@@ -1419,6 +1427,7 @@ export function registerIpc(
   })
   ipcMain.on('mission:open', () => services.mission.open())
   ipcMain.on('board:open', () => services.board.open())
+  ipcMain.on('connections:open', () => services.connections.open())
   ipcMain.handle('mission:tabs', (): MissionTabs => windows.missionTabs())
   ipcMain.on('tabs:activateGlobal', (_e, tabId: TabId) => windows.activate(tabId))
   ipcMain.on('tabs:selectGlobal', (_e, index: number) => windows.selectGlobal(index))
@@ -1828,7 +1837,7 @@ export function registerIpc(
       try {
         // not started, then in progress, then the ones already in review or beyond
         const rank = { todo: 0, progress: 1 } as Record<string, number>
-        const tickets = mapMyJiraIssues(await fetchMyIssues())
+        const tickets = mapMyJiraIssues(await fetchMyIssues('/ct-pickup'))
           .sort((a, b) => (rank[a.category] ?? 2) - (rank[b.category] ?? 2))
           .map((t) => ({ key: t.key, summary: t.summary, status: t.status }))
         mine = { at: Date.now(), tickets }
