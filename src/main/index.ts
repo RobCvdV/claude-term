@@ -7,6 +7,8 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { createServices, registerIpc, type IpcHandles } from './ipc'
 import { ensureActivityHook } from './activity-hook-install'
+import { claudeConfigDir, claudeConfigDirIn } from './claude-dir'
+import { configDirs, foundHome } from './session-home'
 import { migrateLegacyLog } from './activity-log'
 import { loginShellEnv } from './shell-env'
 import { findOwnBackgroundAgents, stopBackgroundAgent, type LiveAgent } from './agents'
@@ -344,7 +346,13 @@ app.whenReady().then(async () => {
       if (prompt) services.queue.submit(live.tabId, prompt)
       return { ok: true, folder: live.cwd }
     }
-    const folder = services.sessionIndex.get(sessionId)?.folders[0]
+    let folder = services.sessionIndex.get(sessionId)?.folders[0]
+    if (!folder) {
+      const dirs = [...new Set([claudeConfigDir(), ...configDirs()])]
+      const found = await foundHome(sessionId, dirs, claudeConfigDirIn)
+      if (found && 'error' in found) return { ok: false, error: found.error }
+      folder = found?.folder
+    }
     if (!folder) return { ok: false, error: 'no such session' }
     if (!existsSync(folder)) return { ok: false, error: `its folder ${folder} is gone` }
     const busy = heldBy(folder)

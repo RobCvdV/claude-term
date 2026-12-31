@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'fs'
-import { basename, dirname, join } from 'path'
+import { homedir } from 'os'
+import { basename, dirname, join, resolve } from 'path'
 import { claudeConfigDir } from './claude-dir'
 
 /** Where the session's transcript lives, or null when none exists. */
@@ -41,6 +42,34 @@ export function sessionHomeDir(
 ): string | null {
   const path = transcriptPathFor(sessionId, projectsDir)
   return path ? homeCwd(path, basename(dirname(path))) : null
+}
+
+/** Every Claude config dir on this Mac that has sessions: one per login. */
+export function configDirs(home = homedir()): string[] {
+  const dirs = readdirSync(home)
+    .filter((name) => /^\.claude(-|$)/.test(name))
+    .sort()
+    .map((name) => join(home, name))
+  return dirs.filter((dir) => existsSync(join(dir, 'projects')))
+}
+
+/** The folder of a session claude-term has no record of, from its transcript; null when there is none. */
+export async function foundHome(
+  sessionId: string,
+  dirs: string[],
+  configDirOf: (folder: string) => Promise<string>
+): Promise<{ folder: string } | { error: string } | null> {
+  if (!/^[\w-]+$/.test(sessionId)) return null
+  for (const dir of dirs) {
+    const folder = sessionHomeDir(sessionId, join(dir, 'projects'))
+    if (!folder) continue
+    if (!existsSync(folder)) return { error: `its folder ${folder} is gone` }
+    // resumed there, Claude would look for it under that login only
+    if (resolve(await configDirOf(folder)) !== resolve(dir))
+      return { error: `it was made with another Claude login than ${folder} uses now` }
+    return { folder }
+  }
+  return null
 }
 
 /** Claude Code's project-folder encoding: every non-alphanumeric char → '-'. */

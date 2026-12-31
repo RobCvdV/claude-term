@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { encodeProjectDir, sessionHomeDir } from './session-home'
+import { configDirs, encodeProjectDir, foundHome, sessionHomeDir } from './session-home'
 
 let projects: string
 
@@ -71,5 +71,41 @@ describe('sessionHomeDir', () => {
   it('returns null for a transcript with no cwd at all', () => {
     writeTranscript('-Users-x-empty', 'sess-3', [JSON.stringify({ type: 'summary' })])
     expect(sessionHomeDir('sess-3', projects)).toBeNull()
+  })
+})
+
+describe('foundHome', () => {
+  /** A session of `folder`, made under the config dir `cfg` in the test's home. */
+  const session = (cfg: string, sid: string, folder: string): string => {
+    const dir = join(projects, cfg)
+    const home = join(dir, 'projects', encodeProjectDir(folder))
+    mkdirSync(home, { recursive: true })
+    writeFileSync(join(home, `${sid}.jsonl`), JSON.stringify({ cwd: folder }) + '\n')
+    return dir
+  }
+
+  it('finds the folder of a session made under any config dir', async () => {
+    const repo = join(projects, 'repo')
+    mkdirSync(repo)
+    session('.claude', 'other', repo)
+    const work = session('.claude-work', 'sess-1', repo)
+    mkdirSync(join(projects, '.claude-backup'))
+    const dirs = configDirs(projects)
+    expect(dirs).toEqual([join(projects, '.claude'), work])
+    expect(await foundHome('sess-1', dirs, async () => work)).toEqual({ folder: repo })
+    expect(await foundHome('sess-2', dirs, async () => work)).toBeNull()
+    expect(await foundHome('../sess-1', dirs, async () => work)).toBeNull()
+  })
+
+  it('says why Claude could not resume it there', async () => {
+    const repo = join(projects, 'repo')
+    const work = session('.claude-work', 'sess-1', repo)
+    const find = (cfg: string): ReturnType<typeof foundHome> =>
+      foundHome('sess-1', [work], async () => cfg)
+    expect(await find(work)).toEqual({ error: `its folder ${repo} is gone` })
+    mkdirSync(repo)
+    expect(await find(join(projects, '.claude'))).toEqual({
+      error: `it was made with another Claude login than ${repo} uses now`
+    })
   })
 })
