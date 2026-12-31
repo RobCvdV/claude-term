@@ -28,6 +28,7 @@ import {
   releasesUrl
 } from '../../../shared/repo-links'
 import { jiraLabelsFor, ticketUrl } from '../../../shared/jira-labels'
+import { ConnectionsChip } from './ConnectionsChip'
 import { VolumeControl } from './VolumeControl'
 import { AwakeClock } from './AwakeClock'
 import { useDismiss } from '../use-dismiss'
@@ -1200,6 +1201,7 @@ export function StatusBar({ status, color, onOpenDocs }: Props): React.JSX.Eleme
           Downloads
         </ExternalLink>
       )}
+      <ConnectionsChip />
       <VolumeControl />
       <AwakeClock />
       <span className="clock">

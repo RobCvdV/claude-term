@@ -42,6 +42,9 @@ import { confirmAndMove, mergeFromCard, type ActionResult } from './board-action
 import { boardDrift, inView, sessionFor } from '../shared/work-board'
 import { stopCompletionWorkers } from './claude-complete'
 import { fetchTicketStatus } from './jira-client'
+import { setJiraRelay } from './jira-relay'
+import { McpRelay } from './mcp-relay'
+import { launchRelaySession } from './relay-session'
 import { bringForward, inBackground, keepBackgroundRendering, showWindow } from './background-mode'
 import { tellClaudia } from './claudia'
 import { E2ePoller } from './e2e-status'
@@ -107,8 +110,20 @@ const e2ePoller = new E2ePoller(
 // AI Commander's local board (`mxam serve --board`), when it runs on this Mac
 const commander = new CommanderBoardClient()
 
-// a tab's ticket: AI Commander's board first, then Jira — opt-in, as decrypting
-// the Jira token can raise a keychain prompt
+// lookups on Claude Code's own sign-in, through a hidden session
+const relay = new McpRelay({
+  launch: launchRelaySession,
+  onChange: (view) => {
+    services.connections.send('relay:view', view)
+    windows.broadcast('relay:status', relay.status())
+  }
+})
+relay.setEnabled(appSettings().claudeRelay)
+setJiraRelay(relay)
+onAppSettings((s) => relay.setEnabled(s.claudeRelay))
+
+// a tab's ticket: AI Commander's board first, then Jira — opt-in, as falling back
+// to the Jira token can raise a keychain prompt
 let ticketsOn = appSettings().jiraTicketStatus
 const lookUpTicket = async (key: string): Promise<TicketStatus | null> => {
   // a ticket we just moved: past both caches, so the pill shows where it went
@@ -271,6 +286,7 @@ app.whenReady().then(async () => {
       closeAllDocsWindows()
       services.mission.closeForQuit()
       services.board.closeForQuit()
+      services.connections.closeForQuit()
     }
   }
   const presence = new PresenceTracker({
@@ -292,6 +308,10 @@ app.whenReady().then(async () => {
   })
   ipcMain.handle('update:pending', () => pendingUpdate())
   ipcMain.handle('reviews:list', () => reviews.list())
+  ipcMain.handle('relay:status', () => relay.status())
+  ipcMain.handle('relay:view', () => relay.view())
+  ipcMain.handle('relay:answer', (_e, id: number) => relay.answer(id))
+  ipcMain.on('relay:restart', () => relay.restart())
   ipcMain.handle('board:state', () => board.get())
   ipcMain.on('board:refresh', () => board.refresh())
   // the item and PR are looked up here: act only on what the board itself fetched
@@ -447,6 +467,7 @@ app.whenReady().then(async () => {
   openStartupWindows(ipc.loadSession())
   services.mission.restore()
   services.board.restore()
+  services.connections.restore()
   ciPoller.start()
   e2ePoller.start()
   reviews.start()
@@ -543,6 +564,7 @@ async function confirmCutOff(stuck: { name: string; reason: string }[]): Promise
 let quitConfirmed = false
 // a quit can still be cancelled at before-quit; by will-quit it is final
 app.on('will-quit', () => {
+  relay.stop()
   stopCompletionWorkers()
   services.sessionIndex.flush()
 })

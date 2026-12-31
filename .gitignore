@@ -18,6 +18,8 @@ resources/harper-grammar.wasm
 .claude/*
 !.claude/skills/
 
-# written by Claude Code when it loads the term-bridge mod
+# written by Claude Code when it loads one of our mods
 resources/term-bridge/.claude-plugin/types/
 resources/term-bridge/tsconfig.json
+resources/mcp-relay/.claude-plugin/types/
+resources/mcp-relay/tsconfig.json

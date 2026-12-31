@@ -189,6 +189,10 @@ function HowTo(): React.JSX.Element {
         </Keys>
         <Keys k="links">Branch → repo · ticket → Jira · CI / Actions / Releases / Downloads</Keys>
         <Keys k="● CI">Dot on a CI link = live build state (green / red / pulsing)</Keys>
+        <Keys k="Connections">
+          Status bar chip — what claude-term looks up through Claude&apos;s own sign-in; pause or
+          restart it there (also in ⌘K)
+        </Keys>
         <Keys k="🕐">Activity hours (tab bar, top right) — engaged time per ticket</Keys>
         <Keys k="⌘K">
           Phones — pair or revoke… — companion access over Tailscale (palette only)
@@ -427,10 +431,10 @@ function Guide(): React.JSX.Element {
           for that and says what is left. <b>Watch my open work in the background</b> (on by
           default) does the same for Work board items without a tab, sweeping every 5 minutes even
           while the board is closed; those open the PR or ticket. Also here: the Jira status lookup
-          (off by default — it reads the Jira token from the keychain), CI polling, the review list,
-          the behind-main threshold, window and tab behaviour, keep-awake, spell check, volume, and
-          which services have credentials — Jira connects here; the rest read tokens from your login
-          shell when the app starts.
+          (off by default — without the Claude connection it reads the Jira token from the
+          keychain), CI polling, the review list, the behind-main threshold, window and tab
+          behaviour, keep-awake, spell check, volume, and which services have credentials — the Jira
+          token connects here; the rest read tokens from your login shell when the app starts.
         </p>
       </section>
       <section>
@@ -451,7 +455,18 @@ function Guide(): React.JSX.Element {
           dropdown (needs <code>AWS_ACCESS_KEY_ID</code> and <code>AWS_SECRET_ACCESS_KEY</code> in
           your shell; projects are matched by repo name, any checkout), the Jira to-do and open-PRs
           dropdowns (they open on a right-click, never on hover), Releases (GitHub) or Downloads (a
-          Bitbucket repo with files there), notification volume, and the clock.
+          Bitbucket repo with files there), <b>Connections</b>, notification volume, and the clock.
+        </p>
+      </section>
+      <section>
+        <h3>Connections</h3>
+        <p>
+          Jira is read with Claude Code&apos;s own Atlassian sign-in, through a hidden Claude
+          session that starts with the first lookup. It may only run a fixed list of lookups, and no
+          model sees them. The <b>Connections</b> chip in the status bar (or ⌘K) shows its state and
+          every call: who asked, what for, and what came back (click a row). While it is paused or
+          can&apos;t connect, Jira is read with the API token, if you connected one; booking hours
+          and moving tickets always use that token.
         </p>
       </section>
       <section>

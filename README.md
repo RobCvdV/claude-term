@@ -158,7 +158,8 @@ Left to right:
   AWS. Needs `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in `~/.zshrc`.
 - **PRs**, with a dot for the branch's review state: orange awaiting review, green approved,
   red changes requested, blue merged, grey no PR. The list puts this branch's PR first, then yours.
-- **Jira**, **Releases** or **Downloads**, notification volume, the keep-awake clock and the clock.
+- **Jira**, **Releases** or **Downloads**, [Connections](#connections), notification volume, the
+  keep-awake clock and the clock.
 - **Keep-awake clock** — a small clock face whose hands point at the time the Mac is kept awake
   until, with that time beside it (dashed and empty while it may sleep). Click it for 1h / 2h / 4h,
   the next even hours, a time of your own, **Let it sleep now**, and the times each day that keep
@@ -307,6 +308,16 @@ first time it shows up — so typing `MTX-10302` finds a branch from weeks ago. 
 name. The last row, **New session in a worktree on …**, does what `/ct-worktree` does for the
 active tab's repo, also from a plain terminal tab.
 
+### Connections
+
+claude-term reads Jira with Claude Code's own Atlassian sign-in (the plugin or the claude.ai
+connector), through a hidden Claude session that starts with the first lookup. It may only run the
+lookups listed in `resources/mcp-relay/hooks/allowed.ts`, and no model sees them. The
+**Connections** chip in the status bar (or the ⌘K palette) opens a window with its state, every call
+with who asked and what came back, and **Pause** / **Restart**. While it is paused or can't connect,
+Jira is read with the API token, if you connected one; booking hours and moving tickets always use
+that token.
+
 ### Activity hours → Jira
 
 The 🕐 view (tab bar, top right) shows engaged time per day and per MTX ticket, logged by a hook
@@ -320,8 +331,8 @@ suggested worklogs from the panel.
 `⌘,` holds the switches: macOS notifications (PR approved, changes requested, comments, ready to
 merge, merged, review requested, build failed or fixed, ticket moved, needs input), the Jira status
 lookup, CI polling, the review list, the behind-main threshold, window and tab behaviour,
-keep-awake, spell check, volume, and which services have credentials. Jira connects here; other
-tokens are read from your login shell.
+keep-awake, spell check, volume, and which services have credentials. The Jira token connects here;
+other tokens are read from your login shell.
 
 ### Sessions that survive
 

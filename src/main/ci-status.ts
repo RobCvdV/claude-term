@@ -13,6 +13,7 @@ import {
   actionsJobDone,
   circleCiCiState,
   circleJobDone,
+  jenkinsAuth,
   jenkinsCiState,
   jenkinsProgress,
   jobProgress
@@ -185,11 +186,8 @@ function targetFor(cwd: string, git: GitInfo | null): Target | null {
 async function fetchJenkins(jobUrl: string): Promise<CiResult> {
   const env = await loginShellEnv()
   const headers: Record<string, string> = { Accept: 'application/json' }
-  const user = env['JENKINS_USER']
-  const token = env['JENKINS_API_TOKEN'] ?? env['JENKINS_TOKEN']
-  if (user && token) {
-    headers['Authorization'] = 'Basic ' + Buffer.from(`${user}:${token}`).toString('base64')
-  }
+  const auth = jenkinsAuth(env, jobUrl)
+  if (auth) headers['Authorization'] = auth
   const res = await fetch(
     `${jobUrl}lastBuild/api/json?tree=building,result,timestamp,estimatedDuration,number,url`,
     { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }

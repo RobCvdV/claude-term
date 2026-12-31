@@ -576,6 +576,60 @@ body {
   color: var(--fg-dim);
 }
 
+/* ---- Connections window ---- */
+.connections-state {
+  flex: 1;
+}
+.connections-about {
+  padding: 8px 14px;
+  font-size: 12px;
+  line-height: 1.6;
+  border-bottom: 1px solid var(--border);
+}
+.connections-direct {
+  margin-right: 10px;
+}
+.connections-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 14px;
+  font-size: 12px;
+}
+.connections-log table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.connections-log th {
+  text-align: left;
+  font-weight: normal;
+  color: var(--fg-dim);
+}
+.connections-log th,
+.connections-log td {
+  padding: 4px 10px 4px 0;
+  vertical-align: top;
+}
+.connections-call {
+  cursor: pointer;
+}
+.connections-call:hover {
+  background: var(--bg-input);
+}
+.connections-detail {
+  max-width: 46ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.connections-answer {
+  margin: 0;
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* rate-limit windows: dim by default, escalating with usage */
 .rl-white {
   color: var(--fg);

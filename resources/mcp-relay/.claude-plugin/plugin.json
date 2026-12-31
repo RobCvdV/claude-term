@@ -1,0 +1,8 @@
+{
+  "name": "mcp-relay",
+  "version": "0.1.0",
+  "description": "Runs claude-term's allowed lookups on Claude Code's own MCP connections, without a model turn",
+  "author": {
+    "name": "Rob Coenen"
+  }
+}

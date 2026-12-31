@@ -232,7 +232,7 @@ export class WorkBoard {
     const [commander, jira, bitbucket, github, repos] = await Promise.all([
       jiraOn || workspaces.length ? this.deps.commander(fresh) : null,
       jiraOn
-        ? settle(async () => mapMyJiraIssues(await fetchMyIssues()))
+        ? settle(async () => mapMyJiraIssues(await fetchMyIssues('Work board')))
         : { value: [], error: null },
       workspaces.length ? settle(() => this.bitbucketPrs(workspaces)) : { value: [], error: null },
       contexts.some((c) => c.github)

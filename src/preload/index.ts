@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { RelayStatus, RelayView } from '../shared/relay'
 import type {
   CloseAnswer,
   TabLaunch,
@@ -284,6 +285,16 @@ export interface ClaudeTermApi {
   openMission(): void
   /** ⇧⌘E: open the Work board window, or bring it forward */
   openBoard(): void
+  /** open the Connections window, or bring it forward */
+  openConnections(): void
+  relayStatus(): Promise<RelayStatus>
+  onRelayStatus(cb: (status: RelayStatus) => void): () => void
+  /** the hidden Claude session's state and its latest calls */
+  relayView(): Promise<RelayView>
+  onRelayView(cb: (view: RelayView) => void): () => void
+  /** the start of a call's answer */
+  relayAnswer(id: number): Promise<string | null>
+  restartRelay(): void
   boardState(): Promise<WorkBoardState>
   /** sweep Jira / Bitbucket / GitHub now */
   refreshBoard(): void
@@ -473,6 +484,13 @@ const api: ClaudeTermApi = {
   activateGlobalTab: (tabId) => ipcRenderer.send('tabs:activateGlobal', tabId),
   openMission: () => ipcRenderer.send('mission:open'),
   openBoard: () => ipcRenderer.send('board:open'),
+  openConnections: () => ipcRenderer.send('connections:open'),
+  relayStatus: () => ipcRenderer.invoke('relay:status'),
+  onRelayStatus: (cb) => subscribe('relay:status', cb),
+  relayView: () => ipcRenderer.invoke('relay:view'),
+  onRelayView: (cb) => subscribe('relay:view', cb),
+  relayAnswer: (id) => ipcRenderer.invoke('relay:answer', id),
+  restartRelay: () => ipcRenderer.send('relay:restart'),
   boardState: () => ipcRenderer.invoke('board:state'),
   refreshBoard: () => ipcRenderer.send('board:refresh'),
   onBoardUpdate: (cb) => subscribe('board:update', cb),

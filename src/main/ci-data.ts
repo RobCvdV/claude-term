@@ -2,6 +2,21 @@ import type { BoardCi, CiState } from '../shared/types'
 
 /** Map raw CI provider responses to a CiState. Pure, no I/O. */
 
+/**
+ * The Jenkins login for `url` from the shell's variables, as a header value:
+ * our own, else the dev-build plugin's when it is for the same server.
+ */
+export function jenkinsAuth(env: NodeJS.ProcessEnv, url: string): string | null {
+  const basic = (user?: string, token?: string): string | null =>
+    user && token ? 'Basic ' + Buffer.from(`${user}:${token}`).toString('base64') : null
+  const own = basic(env['JENKINS_USER'], env['JENKINS_API_TOKEN'] ?? env['JENKINS_TOKEN'])
+  if (own) return own
+  const server = env['DEV_BUILD_JENKINS_URL']
+  if (!server || !URL.canParse(server) || new URL(server).origin !== new URL(url).origin)
+    return null
+  return basic(env['DEV_BUILD_JENKINS_USER'], env['DEV_BUILD_JENKINS_TOKEN'])
+}
+
 /** Jenkins `lastBuild/api/json`. */
 export function jenkinsCiState(body: { building?: boolean; result?: string | null }): CiState {
   if (body.building) return 'running'

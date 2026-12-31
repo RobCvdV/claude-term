@@ -167,7 +167,13 @@ export function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.E
                 on={s.jiraTicketStatus}
                 onChange={(jiraTicketStatus) => set({ jiraTicketStatus })}
                 label="Show the branch ticket's Jira status"
-                hint="reads the Jira token from the keychain — may ask for your password"
+                hint="without the Claude connection: reads the Jira token from the keychain, which may ask for your password"
+              />
+              <Toggle
+                on={s.claudeRelay}
+                onChange={(claudeRelay) => set({ claudeRelay })}
+                label="Read Jira with Claude's own sign-in"
+                hint="through a hidden Claude session — see Connections in the status bar"
               />
               <Toggle
                 on={s.reviewQueue}
@@ -269,10 +275,10 @@ export function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.E
               {svc && (
                 <>
                   <Service
-                    name="Jira"
+                    name="Jira token"
                     ok={svc.jira.connected}
                     detail={svc.jira.connected ? svc.jira.email : undefined}
-                    howTo="connect below"
+                    howTo="to book hours and move tickets, and to read when Claude can't — connect below"
                   />
                   {svc.jira.connected ? (
                     <button
@@ -313,7 +319,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.E
                     name="Jenkins"
                     ok={svc.jenkins}
                     detail="token set"
-                    howTo="optional: export JENKINS_USER and JENKINS_API_TOKEN"
+                    howTo="optional: export JENKINS_USER and JENKINS_API_TOKEN, or the dev-build plugin's DEV_BUILD_JENKINS_…"
                   />
                   <div className="settings-hint settings-note">
                     Shell tokens are read when the app starts — restart it after changing one.

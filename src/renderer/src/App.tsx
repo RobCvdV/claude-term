@@ -965,6 +965,11 @@ export default function App(): React.JSX.Element {
       shortcut: '⇧⌘E',
       run: () => window.claudeTerm.openBoard()
     },
+    {
+      id: 'connections',
+      label: 'Connections — what goes through Claude’s sign-in',
+      run: () => window.claudeTerm.openConnections()
+    },
     { id: 'settings', label: 'Settings', shortcut: '⌘,', run: () => setShowSettings(true) },
     { id: 'activity', label: 'Activity hours', run: () => setShowActivity(true) },
     { id: 'companion', label: 'Phones — pair or revoke…', run: () => setShowCompanion(true) },
