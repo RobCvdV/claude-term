@@ -1,7 +1,7 @@
 import type { EngineInterface as Engine, Register } from 'claude-code'
 import { refusal } from './allowed'
 
-/** A lookup claude-term hands out (`/next`), answered on `/done`. */
+/** A call claude-term hands out (`/next`), answered on `/done`. */
 interface Job {
   id: string
   service: string
@@ -61,13 +61,16 @@ async function serve($: Engine, base: string): Promise<void> {
 
   const run = async (job: Job): Promise<void> => {
     let answer: object
+    let called = false
     try {
-      const no = refusal(job.service, job.tool)
+      const no = refusal(job.service, job.tool, job.args)
       if (no) throw new Error(no)
+      called = true
       const r = await $.mcp.call(jira, job.tool, job.args)
       answer = { isError: r.isError, data: r.structuredContent ?? null, content: r.content }
     } catch (e) {
-      answer = { isError: true, error: e instanceof Error ? e.message : String(e) }
+      // thrown, not answered: the call may have run all the same
+      answer = { isError: true, lost: called, error: e instanceof Error ? e.message : String(e) }
     }
     await post('/done', { id: job.id, ...answer }).catch(() => {})
   }

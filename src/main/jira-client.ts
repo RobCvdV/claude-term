@@ -15,12 +15,25 @@ import type { TicketStage } from '../shared/work-rules'
 import { forgetTicket } from './ticket-status'
 import { basicAuth, buildWorklogBody, sinceDateFor, toBookedWorklogs } from './jira-helpers'
 import type { JiraWorklogRaw } from './jira-helpers'
-import { logDirect, relayMe, relaySearch } from './jira-relay'
+import {
+  logDirect,
+  relayAssign,
+  relayBook,
+  relayMe,
+  relaySearch,
+  relaySearchKeys,
+  relayTransition,
+  relayTransitions,
+  relayUsable,
+  relayWorklogs
+} from './jira-relay'
+import { RelayError } from './mcp-relay'
 import { appendLoggedWorklogs } from './worklog-store'
 
 const SITE = 'https://mendrix.atlassian.net'
 const CACHE_TTL_MS = 60_000
-const NOT_CONNECTED = 'Jira not connected — connect it in the activity overview (🕐)'
+/** worklog lists asked for at the same time */
+const AT_ONCE = 5
 
 interface StoredCreds {
   email: string
@@ -74,7 +87,7 @@ function writeCreds(email: string, token: string, accountId: string, base: strin
 async function jiraFetch(
   creds: Creds,
   path: string,
-  init: { who: string; method?: string; body?: object }
+  init: { who: string; method?: string; body?: object; change?: boolean }
 ): Promise<Response> {
   const method = init.method ?? 'GET'
   const body = init.body ? JSON.stringify(init.body) : undefined
@@ -95,7 +108,7 @@ async function jiraFetch(
   }
   const what = `${method} ${path.replace(/^\/rest\/api\/3/, '').split('?')[0]}`
   try {
-    await logDirect({ who: init.who, what, detail: body ?? path }, ask)
+    await logDirect({ who: init.who, what, detail: body ?? path, change: !!init.change }, ask)
   } catch (e) {
     if (!answer) throw e
   }
@@ -112,10 +125,33 @@ async function readJira<T>(
   } catch (e) {
     const creds = readCreds()
     if (creds) return viaToken(creds)
-    const why = e instanceof Error ? e.message : String(e)
-    throw new Error(`Jira through Claude: ${why} (no API token to fall back to)`)
+    throw noFallback(e)
   }
 }
+
+/** Like `readJira`, but the token is only used when nothing was sent: a change must not run twice. */
+async function changeJira<T>(
+  viaClaude: () => Promise<T>,
+  viaToken: (creds: Creds) => Promise<T>
+): Promise<T> {
+  try {
+    return await viaClaude()
+  } catch (e) {
+    if (!(e instanceof RelayError) || e.outcome === 'failed') throw e
+    if (e.outcome === 'unknown') {
+      throw new Error(`${e.message} — it may have gone through, so check Jira before trying again`)
+    }
+    const creds = readCreds()
+    if (creds) return viaToken(creds)
+    throw noFallback(e)
+  }
+}
+
+function noFallback(e: unknown): Error {
+  return new Error(`Jira through Claude: ${messageOf(e)} (no API token to fall back to)`)
+}
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 async function errorText(res: Response): Promise<string> {
   let detail = ''
@@ -128,15 +164,17 @@ async function errorText(res: Response): Promise<string> {
   return `Jira ${res.status}${detail ? `: ${detail}` : ''}`
 }
 
-/** Connected or not, from the stored file alone — no token decrypt, so no
- *  keychain prompt just for asking. */
+/** What Jira can be reached with. The token is only looked for, not decrypted, so
+ *  asking raises no keychain prompt. */
 export function jiraStatus(): JiraStatus {
+  const claude = relayUsable()
   try {
     const s = JSON.parse(readFileSync(credsPath(), 'utf8')) as StoredCreds
-    return s.email && s.token ? { connected: true, email: s.email } : { connected: false }
+    if (s.email && s.token) return { connected: true, email: s.email, claude }
   } catch {
-    return { connected: false }
+    /* no token */
   }
+  return { connected: false, claude }
 }
 
 /** api.atlassian.com REST base for this site — the only base scoped tokens accept. */
@@ -207,23 +245,47 @@ export type BookedResult = { ok: true; booked: BookedWorklog[] } | { ok: false; 
 
 /** My worklogs within the trailing window, straight from Jira (60s cache). */
 export async function fetchBooked(rangeDays: number): Promise<BookedResult> {
-  const creds = readCreds()
-  if (!creds) return { ok: false, error: 'Not connected to Jira' }
   const since = sinceDateFor(rangeDays)
   if (bookedCache && bookedCache.since <= since && Date.now() - bookedCache.at < CACHE_TTL_MS) {
     return { ok: true, booked: bookedCache.data.filter((w) => w.date >= since) }
   }
   try {
-    const issueKeys = await searchWorkedIssues(creds, since)
-    const all: BookedWorklog[] = []
-    for (const key of issueKeys) {
-      all.push(...(await fetchIssueWorklogs(creds, key, since)))
-    }
+    const all = await readJira(
+      () => bookedViaClaude(since),
+      async (creds) => {
+        const out: BookedWorklog[] = []
+        for (const key of await searchWorkedIssues(creds, since)) {
+          out.push(...(await fetchIssueWorklogs(creds, key, since)))
+        }
+        return out
+      }
+    )
     bookedCache = { since, at: Date.now(), data: all }
     return { ok: true, booked: all }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) }
   }
+}
+
+const workedJql = (since: string): string =>
+  `worklogAuthor = currentUser() AND worklogDate >= "${since}"`
+
+async function bookedViaClaude(since: string): Promise<BookedWorklog[]> {
+  const who = 'Activity hours'
+  const [keys, me] = await Promise.all([relaySearchKeys(who, workedJql(since)), relayMe(who)])
+  const midnight = new Date(`${since}T00:00:00`).getTime()
+  const out: BookedWorklog[] = []
+  for (let i = 0; i < keys.length; i += AT_ONCE) {
+    const lists = await Promise.all(
+      keys
+        .slice(i, i + AT_ONCE)
+        .map(async (key) =>
+          toBookedWorklogs(key, await relayWorklogs(who, key, midnight), me, since)
+        )
+    )
+    out.push(...lists.flat())
+  }
+  return out
 }
 
 /** Issue keys I logged work on since the date (paginated JQL search). */
@@ -235,7 +297,7 @@ async function searchWorkedIssues(creds: Creds, since: string): Promise<string[]
       who: 'Activity hours',
       method: 'POST',
       body: {
-        jql: `worklogAuthor = currentUser() AND worklogDate >= "${since}"`,
+        jql: workedJql(since),
         fields: ['key'],
         maxResults: 100,
         ...(nextPageToken ? { nextPageToken } : {})
@@ -284,36 +346,35 @@ async function fetchIssueWorklogs(
  * audit trail (and the old Claude flow's idempotency) stays intact.
  */
 export async function bookWorklogs(entries: WorklogPlanEntry[]): Promise<BookResult[]> {
-  const creds = readCreds()
-  if (!creds) {
-    return entries.map((e) => ({ ...pick(e), ok: false, error: 'Not connected to Jira' }))
-  }
+  const who = 'Activity hours'
   const results: BookResult[] = []
   for (const entry of entries) {
     try {
-      const res = await jiraFetch(
-        creds,
-        `/rest/api/3/issue/${entry.issueKey}/worklog?notifyUsers=false`,
-        { who: 'Activity hours', method: 'POST', body: buildWorklogBody(entry) }
+      const worklogId = await changeJira(
+        () => relayBook(who, entry),
+        async (creds) => {
+          const res = await jiraFetch(
+            creds,
+            `/rest/api/3/issue/${entry.issueKey}/worklog?notifyUsers=false`,
+            { who, method: 'POST', body: buildWorklogBody(entry), change: true }
+          )
+          if (!res.ok) throw new Error(await errorText(res))
+          return ((await res.json()) as { id?: string }).id ?? ''
+        }
       )
-      if (!res.ok) {
-        results.push({ ...pick(entry), ok: false, error: await errorText(res) })
-        continue
-      }
-      const created = (await res.json()) as { id?: string }
       appendLoggedWorklogs([
         {
           date: entry.date,
           issueKey: entry.issueKey,
           hours: entry.hours,
           activity: entry.activity,
-          worklogId: created.id ?? '',
+          worklogId,
           at: Date.now()
         }
       ])
       results.push({ ...pick(entry), ok: true })
     } catch (e) {
-      results.push({ ...pick(entry), ok: false, error: e instanceof Error ? e.message : String(e) })
+      results.push({ ...pick(entry), ok: false, error: messageOf(e) })
     }
   }
   bookedCache = null
@@ -423,24 +484,47 @@ export async function fetchTicketStatus(key: string): Promise<TicketStatus | nul
   )
 }
 
+const issuePath = (key: string): string => `/rest/api/3/issue/${encodeURIComponent(key)}`
+
+/** The moves a ticket can make now, raw. */
+async function fetchTransitions(who: string, key: string): Promise<unknown> {
+  return readJira(
+    () => relayTransitions(who, key),
+    async (creds) => {
+      const res = await jiraFetch(creds, `${issuePath(key)}/transitions`, { who })
+      if (!res.ok) throw new Error(await errorText(res))
+      return res.json()
+    }
+  )
+}
+
+async function transition(
+  who: string,
+  key: string,
+  to: { id: string; name: string }
+): Promise<void> {
+  await changeJira(
+    () => relayTransition(who, key, to),
+    async (creds) => {
+      const res = await jiraFetch(creds, `${issuePath(key)}/transitions`, {
+        who,
+        method: 'POST',
+        body: { transition: { id: to.id } },
+        change: true
+      })
+      if (!res.ok) throw new Error(await errorText(res))
+    }
+  )
+}
+
 /** Move a ticket to the board stage; resolves to the status name it landed on. */
 export async function moveTicket(key: string, stage: TicketStage): Promise<string> {
-  const creds = readCreds()
-  if (!creds) throw new Error(NOT_CONNECTED)
-  const path = `/rest/api/3/issue/${encodeURIComponent(key)}/transitions`
   const who = 'Move ticket'
-  const res = await jiraFetch(creds, path, { who })
-  if (!res.ok) throw new Error(await errorText(res))
-  const pick = pickTransition(await res.json(), stage)
-  if (!pick) throw new Error(`no transition to ${stage} from the ticket's current status`)
-  const done = await jiraFetch(creds, path, {
-    who,
-    method: 'POST',
-    body: { transition: { id: pick.id } }
-  })
-  if (!done.ok) throw new Error(await errorText(done))
+  const to = pickTransition(await fetchTransitions(who, key), stage)
+  if (!to) throw new Error(`no transition to ${stage} from the ticket's current status`)
+  await transition(who, key, to)
   forgetTicket(key)
-  return pick.name
+  return to.name
 }
 
 export interface TicketDetails {
@@ -537,42 +621,42 @@ export async function ticketsNotMine(keys: string[]): Promise<Map<string, string
   return out
 }
 
+async function assignToMe(who: string, ticket: TicketDetails): Promise<void> {
+  const me = await readJira(
+    () => relayMe(who),
+    async (creds) => creds.accountId
+  )
+  if (ticket.assigneeId === me) return
+  await changeJira(
+    () => relayAssign(who, ticket.key, me),
+    async (creds) => {
+      const res = await jiraFetch(creds, `${issuePath(ticket.key)}/assignee`, {
+        who,
+        method: 'PUT',
+        body: { accountId: me },
+        change: true
+      })
+      if (!res.ok) throw new Error(await errorText(res))
+    }
+  )
+}
+
+async function activate(who: string, ticket: TicketDetails): Promise<void> {
+  if (ticket.status.toLowerCase() === 'active') return
+  const { transitions = [] } = (await fetchTransitions(who, ticket.key)) as {
+    transitions?: { id: string; to?: { name?: string } }[]
+  }
+  const active = transitions.find((t) => t.to?.name?.toLowerCase() === 'active')
+  if (!active) throw new Error(`no transition to Active from "${ticket.status}"`)
+  await transition(who, ticket.key, { id: active.id, name: 'Active' })
+}
+
 /** Put the ticket on my name and move it to Active; returns what failed. */
 export async function claimTicket(ticket: TicketDetails): Promise<string[]> {
-  const creds = readCreds()
-  if (!creds) return [NOT_CONNECTED]
-  const warnings: string[] = []
   const who = 'Start ticket'
-  const path = `/rest/api/3/issue/${encodeURIComponent(ticket.key)}`
-  if (ticket.assigneeId !== creds.accountId) {
-    const res = await jiraFetch(creds, `${path}/assignee`, {
-      who,
-      method: 'PUT',
-      body: { accountId: creds.accountId }
-    })
-    if (!res.ok) warnings.push(`assign: ${await errorText(res)}`)
-  }
-  if (ticket.status.toLowerCase() !== 'active') {
-    const res = await jiraFetch(creds, `${path}/transitions`, { who })
-    if (!res.ok) {
-      warnings.push(`move to Active: ${await errorText(res)}`)
-    } else {
-      const { transitions = [] } = (await res.json()) as {
-        transitions?: { id: string; to?: { name?: string } }[]
-      }
-      const active = transitions.find((t) => t.to?.name?.toLowerCase() === 'active')
-      if (!active) {
-        warnings.push(`move to Active: no transition to Active from "${ticket.status}"`)
-      } else {
-        const done = await jiraFetch(creds, `${path}/transitions`, {
-          who,
-          method: 'POST',
-          body: { transition: { id: active.id } }
-        })
-        if (!done.ok) warnings.push(`move to Active: ${await errorText(done)}`)
-      }
-    }
-  }
+  const warnings: string[] = []
+  await assignToMe(who, ticket).catch((e) => warnings.push(`assign: ${messageOf(e)}`))
+  await activate(who, ticket).catch((e) => warnings.push(`move to Active: ${messageOf(e)}`))
   todoCache.clear()
   return warnings
 }

@@ -45,8 +45,9 @@ export function buildWorklogBody(entry: WorklogPlanEntry): object {
   }
 }
 
-/** Flatten an ADF comment to plain text (best effort). */
+/** Flatten an ADF comment to plain text (best effort); text stays as it is. */
 export function adfText(node: unknown): string {
+  if (typeof node === 'string') return node
   if (!node || typeof node !== 'object') return ''
   const n = node as { type?: string; text?: string; content?: unknown[] }
   if (n.type === 'text') return n.text ?? ''

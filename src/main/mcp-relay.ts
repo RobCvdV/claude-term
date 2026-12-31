@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'crypto'
 import { createServer, type Server, type ServerResponse } from 'http'
 import type { AddressInfo } from 'net'
-import { refusal } from '../../resources/mcp-relay/hooks/allowed'
+import { isChange, operation, refusal } from '../../resources/mcp-relay/hooks/allowed'
 import type { RelayCall, RelayState, RelayStatus, RelayView } from '../shared/relay'
 
 const CALL_TIMEOUT_MS = 30_000
@@ -23,6 +23,8 @@ export interface RelayRequest {
   sum?: (data: unknown) => string
 }
 
+type Loggable = Pick<RelayCall, 'who' | 'service' | 'what' | 'detail' | 'change' | 'via'>
+
 export interface RelayProcess {
   /** ends the session; it may already be gone */
   stop(): void
@@ -35,6 +37,18 @@ export interface RelayDeps {
   timings?: { call?: number; poll?: number; start?: number }
 }
 
+/** `unsent`: nothing ran. `unknown`: it was handed out, but no answer came. `failed`: it was answered. */
+export type RelayOutcome = 'unsent' | 'unknown' | 'failed'
+
+export class RelayError extends Error {
+  constructor(
+    message: string,
+    readonly outcome: RelayOutcome
+  ) {
+    super(message)
+  }
+}
+
 interface Pending {
   job: { id: string; service: string; tool: string; args: Record<string, unknown> }
   sent: boolean
@@ -44,6 +58,8 @@ interface Pending {
 interface Answer {
   isError?: boolean
   error?: string
+  /** there was no answer: the call may still have run */
+  lost?: boolean
   data?: unknown
   content?: { type?: string; text?: string }[]
 }
@@ -59,8 +75,25 @@ export function answerData(a: Answer): unknown {
   }
 }
 
+/** Why a tool said no, in the service's own words; not `certain` when its server broke down. */
+export function refusalOf(data: unknown): { why: string; certain: boolean } {
+  if (typeof data === 'string') return { why: data, certain: true }
+  const { message, statusCode = 0 } = (data ?? {}) as { message?: unknown; statusCode?: number }
+  const certain = statusCode < 500
+  if (typeof message !== 'string') return { why: JSON.stringify(data), certain }
+  try {
+    const { errorMessages = [], errors = {} } = JSON.parse(message) as {
+      errorMessages?: string[]
+      errors?: Record<string, string>
+    }
+    return { why: [...errorMessages, ...Object.values(errors)].join(' ') || message, certain }
+  } catch {
+    return { why: message, certain }
+  }
+}
+
 /**
- * Runs lookups on Claude Code's own MCP connections, so claude-term needs no
+ * Runs Jira calls on Claude Code's own MCP connections, so claude-term needs no
  * token of its own. A hidden `claude` session holds the connections; the
  * mcp-relay mod inside it polls here for work and posts the answers back. The
  * model is never asked anything.
@@ -115,40 +148,50 @@ export class McpRelay {
     this.server = null
   }
 
-  /** Run one allowed lookup; rejects when it is refused, fails or takes too long. */
+  /** Run one allowed call; rejects with a RelayError when it is refused, fails or takes too long. */
   async call(req: RelayRequest): Promise<unknown> {
-    const no = refusal(req.service, req.tool)
-    const entry = { ...req, what: req.tool, via: 'claude' as const }
+    const no = refusal(req.service, req.tool, req.args)
+    const entry = {
+      ...req,
+      what: operation(req.tool, req.args),
+      change: isChange(req.tool),
+      via: 'claude' as const
+    }
     if (no) {
       this.settle(this.begin(entry), 'refused', no)
-      throw new Error(no)
+      throw new RelayError(no, 'unsent')
     }
-    if (this.state === 'off') throw new Error('the Claude connection is paused')
+    if (this.state === 'off') throw new RelayError('the Claude connection is paused', 'unsent')
     if (this.failed() && Date.now() - this.failedAt < RETRY_MS) {
-      throw new Error(this.message ?? 'the Claude connection failed')
+      throw new RelayError(this.message ?? 'the Claude connection failed', 'unsent')
     }
     return this.record(entry, async () => {
       const id = randomBytes(8).toString('hex')
+      let outcome: RelayOutcome = 'unsent'
       const answer = await new Promise<Answer>((resolve) => {
         const timer = setTimeout(
           () => this.timedOut(id),
           this.deps.timings?.call ?? CALL_TIMEOUT_MS
         )
-        this.pending.set(id, {
+        const pending: Pending = {
           job: { id, service: req.service, tool: req.tool, args: req.args },
           sent: false,
           settle: (a) => {
             clearTimeout(timer)
             this.pending.delete(id)
+            if (pending.sent) outcome = a.lost ? 'unknown' : 'failed'
             resolve(a)
           }
-        })
+        }
+        this.pending.set(id, pending)
         if (this.state === 'idle' || this.failed()) void this.start()
         this.handOut()
       })
       const data = answerData(answer)
       if (answer.isError) {
-        throw new Error(answer.error ?? (typeof data === 'string' ? data : JSON.stringify(data)))
+        if (answer.error) throw new RelayError(answer.error, outcome)
+        const { why, certain } = refusalOf(data)
+        throw new RelayError(why, certain ? outcome : 'unknown')
       }
       return data
     })
@@ -156,7 +199,7 @@ export class McpRelay {
 
   /** Log a call while it runs: one of ours, or one made with our own token. */
   async record<T>(
-    req: Pick<RelayCall, 'who' | 'service' | 'what' | 'detail' | 'via'> & {
+    req: Loggable & {
       sum?: (data: unknown) => string
     },
     run: () => Promise<T>
@@ -174,9 +217,7 @@ export class McpRelay {
     }
   }
 
-  private begin(
-    req: Pick<RelayCall, 'who' | 'service' | 'what' | 'detail' | 'via'>
-  ): Readonly<RelayCall> {
+  private begin(req: Loggable): Readonly<RelayCall> {
     const call: RelayCall = {
       id: ++this.lastId,
       at: Date.now(),
@@ -184,6 +225,7 @@ export class McpRelay {
       service: req.service,
       what: req.what,
       detail: req.detail,
+      change: req.change,
       via: req.via,
       state: 'running',
       ms: null,
@@ -248,7 +290,7 @@ export class McpRelay {
     this.message = message
     if (this.failed()) this.failedAt = Date.now()
     for (const p of [...this.pending.values()]) {
-      p.settle({ isError: true, error: why ?? 'the Claude session stopped' })
+      p.settle({ isError: true, lost: true, error: why ?? 'the Claude session stopped' })
     }
     this.changed()
   }
@@ -256,7 +298,7 @@ export class McpRelay {
   private timedOut(id: string): void {
     const p = this.pending.get(id)
     if (!p) return
-    p.settle({ isError: true, error: 'no answer in time' })
+    p.settle({ isError: true, lost: true, error: 'no answer in time' })
     // connected, but its mod no longer picks up work: the next call starts a new session
     if (this.state === 'ready' && !p.sent) this.end('idle', null, 'the Claude session hangs')
   }

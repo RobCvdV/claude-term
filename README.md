@@ -310,21 +310,20 @@ active tab's repo, also from a plain terminal tab.
 
 ### Connections
 
-claude-term reads Jira with Claude Code's own Atlassian sign-in (the plugin or the claude.ai
-connector), through a hidden Claude session that starts with the first lookup. It may only run the
-lookups listed in `resources/mcp-relay/hooks/allowed.ts`, and no model sees them. The
+claude-term uses Jira with Claude Code's own Atlassian sign-in (the plugin or the claude.ai
+connector), through a hidden Claude session that starts with the first call. It may only run the
+lookups and changes listed in `resources/mcp-relay/hooks/allowed.ts`, and no model sees them. The
 **Connections** chip in the status bar (or the ⌘K palette) opens a window with its state, every call
 with who asked and what came back, and **Pause** / **Restart**. While it is paused or can't connect,
-Jira is read with the API token, if you connected one; booking hours and moving tickets always use
-that token.
+the API token is used, if you connected one. A change that got no answer is never sent again.
 
 ### Activity hours → Jira
 
 The 🕐 view (tab bar, top right) shows engaged time per day and per MTX ticket, logged by a hook
 while you work. Time goes to the ticket the work was for: the branch of the repo a tool touched, a
 ticket a Jira, PR or git call named (a lookup only for that turn), or the session's ticket in the
-ai-commander tracker. Subagents count on their own. Connect a Jira API token once and book the
-suggested worklogs from the panel.
+ai-commander tracker. Subagents count on their own. Book the suggested worklogs from the
+panel, through Claude's sign-in or a Jira API token.
 
 ### Settings and notifications
 

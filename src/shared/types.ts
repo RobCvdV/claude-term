@@ -1120,7 +1120,10 @@ export interface WorklogCoverage {
 
 /** Whether the app has stored Jira credentials (and for whom). */
 export interface JiraStatus {
+  /** an API token is stored */
   connected: boolean
+  /** Jira can be used through Claude Code's sign-in */
+  claude: boolean
   email?: string
 }
 

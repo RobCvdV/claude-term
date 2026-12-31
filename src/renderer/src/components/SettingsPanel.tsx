@@ -172,7 +172,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.E
               <Toggle
                 on={s.claudeRelay}
                 onChange={(claudeRelay) => set({ claudeRelay })}
-                label="Read Jira with Claude's own sign-in"
+                label="Use Jira with Claude's own sign-in"
                 hint="through a hidden Claude session — see Connections in the status bar"
               />
               <Toggle
@@ -278,15 +278,18 @@ export function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.E
                     name="Jira token"
                     ok={svc.jira.connected}
                     detail={svc.jira.connected ? svc.jira.email : undefined}
-                    howTo="to book hours and move tickets, and to read when Claude can't — connect below"
+                    howTo="optional: only used while Claude can't reach Jira — connect below"
                   />
                   {svc.jira.connected ? (
                     <button
                       className="settings-button"
                       onClick={() =>
-                        void window.claudeTerm
-                          .jiraDisconnect()
-                          .then(() => setSvc({ ...svc, jira: { connected: false } }))
+                        void window.claudeTerm.jiraDisconnect().then(() =>
+                          setSvc({
+                            ...svc,
+                            jira: { ...svc.jira, connected: false, email: undefined }
+                          })
+                        )
                       }
                     >
                       Disconnect Jira

@@ -1,9 +1,9 @@
-/** The hidden Claude session that carries lookups, and the calls it (or our own token) made. */
+/** The hidden Claude session that carries Jira calls, and the calls it (or our own token) made. */
 
 export type RelayState =
   /** paused in the Connections window */
   | 'off'
-  /** starts with the first lookup */
+  /** starts with the first call */
   | 'idle'
   | 'starting'
   | 'ready'
@@ -17,10 +17,12 @@ export interface RelayCall {
   /** what in claude-term asked */
   who: string
   service: string
-  /** the tool, or the REST path for a call with our own token */
+  /** the operation, or the REST path for a call with our own token */
   what: string
   /** what was asked for: the JQL, or the call's arguments */
   detail: string
+  /** it changes something, rather than reads */
+  change: boolean
   via: 'claude' | 'token'
   state: 'running' | 'ok' | 'failed' | 'refused'
   ms: number | null

@@ -1303,8 +1303,7 @@ export function registerIpc(
   ipcMain.handle('worklog:savePlan', (_e, plan: WorklogPlan) => saveWorklogPlan(plan))
   ipcMain.handle('worklog:logged', () => readLoggedWorklogs())
 
-  // Direct Jira REST: read what's already booked, post new worklogs — no
-  // assistant round-trip needed once a token is connected.
+  // Jira: read what's already booked, post new worklogs — no assistant round-trip.
   ipcMain.handle('jira:status', () => jiraStatus())
   ipcMain.handle('jira:connect', (_e, email: string, token: string) => jiraConnect(email, token))
   ipcMain.handle('jira:disconnect', () => jiraDisconnect())
