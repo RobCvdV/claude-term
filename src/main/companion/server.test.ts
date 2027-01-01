@@ -450,6 +450,15 @@ describe('CompanionServer presence', () => {
     expect(seen).toEqual([{ type: 'submit', tabId: 't1', text: 'hello' }])
   })
 
+  it('says on sign-in that it closes tabs, and passes the request on', async () => {
+    const seen: ClientFrame[] = []
+    server.onFrame = (_id, frame) => seen.push(frame)
+    const { conn } = await paired()
+    expect((await conn.next('ready')).closesTabs).toBe(true)
+    conn.send({ type: 'close', tabId: 't1' })
+    await vi.waitFor(() => expect(seen).toEqual([{ type: 'close', tabId: 't1' }]))
+  })
+
   it('takes a prompt with a screenshot, and says so on sign-in', async () => {
     const seen: ClientFrame[] = []
     server.onFrame = (_id, frame) => seen.push(frame)

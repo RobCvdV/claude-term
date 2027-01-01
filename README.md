@@ -32,7 +32,7 @@ integrations are tuned for MendriX work (MTX tickets).
 - **File window** — plans, docs, config and the project tree, with Finder-style keys and a
   Monaco editor that can ask Claude to complete or rewrite text.
 - **Sessions survive** — tabs, windows and Claude sessions come back after a restart.
-- **Phone companion** — answer prompts and follow sessions from your phone, over Tailscale.
+- **Phone companion** — answer prompts, follow and close sessions from your phone, over Tailscale.
 
 ## Install
 

@@ -94,6 +94,7 @@ function setup(statuses: TabStatus[] = [tabStatus()]): {
   screen: ReturnType<typeof vi.fn>
   addRule: ReturnType<typeof vi.fn>
   focusTab: ReturnType<typeof vi.fn>
+  closeTab: ReturnType<typeof vi.fn>
   queue: PromptQueue
   pushed: PushNotice[]
   setPushToken: (token: string | null) => void
@@ -106,6 +107,7 @@ function setup(statuses: TabStatus[] = [tabStatus()]): {
   const screen = vi.fn(async () => SCREEN_ROWS as string[] | null)
   const addRule = vi.fn(() => true)
   const focusTab = vi.fn()
+  const closeTab = vi.fn()
   let pushToken: string | null = 'ExponentPushToken[test]'
   const pushed: PushNotice[] = []
   const notifier = new Notifier({ hostFocused: () => false })
@@ -140,6 +142,7 @@ function setup(statuses: TabStatus[] = [tabStatus()]): {
     screen,
     addRule,
     focusTab,
+    closeTab,
     tabTitle: (tabId) => (tabId === 't1' ? 'feat/claudia' : null),
     findSessions: (query) =>
       query === 'login'
@@ -172,6 +175,7 @@ function setup(statuses: TabStatus[] = [tabStatus()]): {
     screen,
     addRule,
     focusTab,
+    closeTab,
     queue,
     pushed,
     setPushToken: (token) => (pushToken = token),
@@ -417,6 +421,15 @@ describe('CompanionHub', () => {
     expect(focusTab).toHaveBeenCalledWith('t1')
     server.onFrame('d1', { type: 'focus', tabId: 'nope' } as never)
     expect(focusTab).toHaveBeenCalledTimes(1)
+    expect(server.sent[0].frame).toMatchObject({ type: 'error', code: 'no-such-session' })
+  })
+
+  it('closes a tab on request, and says so for one that is gone', () => {
+    const { server, closeTab } = setup()
+    server.onFrame('d1', { type: 'close', tabId: 't1' } as never)
+    expect(closeTab).toHaveBeenCalledWith('t1')
+    server.onFrame('d1', { type: 'close', tabId: 'nope' } as never)
+    expect(closeTab).toHaveBeenCalledTimes(1)
     expect(server.sent[0].frame).toMatchObject({ type: 'error', code: 'no-such-session' })
   })
 
