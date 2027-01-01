@@ -704,6 +704,16 @@ export default function App(): React.JSX.Element {
     []
   )
 
+  useEffect(
+    () =>
+      window.claudeTerm.onCloseTab((tabId) => {
+        if (!tabsRef.current.some((t) => t.tabId === tabId)) return
+        void window.claudeTerm.closeTab(tabId)
+        forgetTab(tabId)
+      }),
+    [forgetTab]
+  )
+
   // A window whose last tab closed or moved away goes, unless it's the only one.
   const hadTabs = useRef(false)
   useEffect(() => {

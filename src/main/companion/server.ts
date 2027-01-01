@@ -335,7 +335,8 @@ export class CompanionServer {
       deviceId,
       name,
       sessions: this.deps.sessions?.() ?? [],
-      takesImages: true
+      takesImages: true,
+      closesTabs: true
     })
     this.onReady(deviceId, name)
     this.onPresence(this.authenticatedCount())

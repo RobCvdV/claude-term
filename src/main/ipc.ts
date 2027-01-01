@@ -471,6 +471,7 @@ export function createServices(windows: TerminalWindows): AppServices {
     rename: (tabId, name) => naming.rename(tabId, name),
     findSessions,
     focusTab: (tabId) => windows.activate(tabId),
+    closeTab: (tabId) => windows.sendForTab(tabId, 'tabs:close', tabId),
     awake: {
       state: () => awakeState(appSettings()),
       set: (until) => void setAppSettings({ awakeUntil: clampUntil(until) }),

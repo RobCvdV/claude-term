@@ -316,6 +316,8 @@ export interface ClaudeTermApi {
   stepGlobalTab(delta: number): void
   /** another window's ⌘1–9 / ⌘[ ⌘] landed on one of this window's tabs */
   onActivateTab(cb: (tabId: TabId) => void): () => void
+  /** a phone or iPad closed one of this window's tabs, confirmed there */
+  onCloseTab(cb: (tabId: TabId) => void): () => void
   tabContextMenu(): Promise<TabMenuChoice | null>
   appSettings(): Promise<AppSettings>
   setAppSettings(patch: AppSettingsPatch): Promise<AppSettings>
@@ -504,6 +506,7 @@ const api: ClaudeTermApi = {
   selectGlobalTab: (index) => ipcRenderer.send('tabs:selectGlobal', index),
   stepGlobalTab: (delta) => ipcRenderer.send('tabs:stepGlobal', delta),
   onActivateTab: (cb) => subscribe('tabs:activate', cb),
+  onCloseTab: (cb) => subscribe('tabs:close', cb),
   tabContextMenu: () => ipcRenderer.invoke('tab:contextMenu'),
   appSettings: () => ipcRenderer.invoke('app:settings'),
   setAppSettings: (patch) => ipcRenderer.invoke('app:setSettings', patch),

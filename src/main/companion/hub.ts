@@ -115,6 +115,8 @@ export interface CompanionHubDeps {
   findSessions?: (query: string) => SessionMatch[]
   /** Bring the tab's window forward and switch to the tab. */
   focusTab?: (tabId: TabId) => void
+  /** Close the tab; whoever asked has confirmed it. */
+  closeTab?: (tabId: TabId) => void
   /** Until when the Mac is kept awake; devices are told only when this is given. */
   awake?: AwakeHooks
 }
@@ -520,6 +522,7 @@ export class CompanionHub {
         return
 
       case 'focus':
+      case 'close':
         if (!this.deps.snapshot(frame.tabId)) {
           server.sendTo(deviceId, {
             type: 'error',
@@ -528,7 +531,8 @@ export class CompanionHub {
           })
           return
         }
-        this.deps.focusTab?.(frame.tabId)
+        if (frame.type === 'close') this.deps.closeTab?.(frame.tabId)
+        else this.deps.focusTab?.(frame.tabId)
         return
 
       case 'assistant': {
