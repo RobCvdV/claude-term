@@ -1,7 +1,8 @@
 name: Release
 
-# Checks every pull request. Releases are built with scripts/release-local.sh; started
-# by hand, this builds and publishes the same release on GitHub instead.
+# Only started by hand: PRs are checked and releases built on the Mac
+# (scripts/release-local.sh). On main this builds and publishes the same release on
+# GitHub instead; on another branch it only runs the checks.
 # Versioning is fully automatic from conventional-commit messages — feat → minor,
 # fix → patch (BREAKING CHANGE → major) — so no version is ever edited in repo
 # files. The computed version is injected into the build via electron-builder's
@@ -17,23 +18,16 @@ name: Release
 #             (this mints the git tag), then prune blockmap-only leftovers
 on:
   workflow_dispatch:
-  # Every pull request, whatever it targets: a stacked PR based on another
-  # branch is exactly the one that would otherwise merge ungated.
-  pull_request:
 
 permissions:
   contents: write # create tags and releases
 
-# Serialize releases on main, but let a new PR push cancel the previous run's
-# checks — nobody needs the result of a superseded commit.
+# Serialize releases on main.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Gate everything below on lint + format + typecheck + tests. Runs on pull
-  # requests too, so a red check shows up on the PR instead of only after a
-  # merge has already started cutting a release.
+  # Gate everything below on lint + format + typecheck + tests.
   quality:
     runs-on: ubuntu-latest
     steps:
@@ -68,7 +62,7 @@ jobs:
   # one (all downstream jobs are gated on the version output).
   version:
     needs: quality
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.new_version }}

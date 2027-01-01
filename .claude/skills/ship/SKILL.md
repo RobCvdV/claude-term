@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Ship claude-term changes — run the same checks CI runs, commit with a conventional message, push, open a GitHub PR with a test plan, wait for the quality check, merge, and build and publish the release from this Mac. Use when the user says commit/push/PR/merge/release ("merge and release", "ship it").
+description: Ship claude-term changes — run the checks on this Mac, commit with a conventional message, push, open a GitHub PR with a test plan, merge, and build and publish the release from this Mac. Use when the user says commit/push/PR/merge/release ("merge and release", "ship it").
 ---
 
 # Ship a change
@@ -11,8 +11,8 @@ this Mac. The version is computed from commit messages: `feat:` → minor, `fix:
 
 ## Steps
 
-1. **Checks** (all must pass; same as CI's `quality` job):
-   `npm run typecheck && npm run lint && npx prettier --check . && npx vitest run` — Prettier over the whole repo, as CI does (skills and scripts included)
+1. **Checks** (all must pass; same as the workflow's `quality` job, which only runs when started by hand):
+   `npm run typecheck && npm run lint && npx prettier --check . && npx vitest run` — Prettier over the whole repo (skills and scripts included). In a fresh worktree, `npm ci && npx install-electron` first: parallel tests can't each install it
 2. **Docs**: a new or rebound key → walk the five places in CLAUDE.md. A
    user-visible feature → README feature list and the Help overlay's User Guide.
 3. **Branch**: `feature/<topic>` or `fix/<topic>` off an up-to-date `main`
@@ -22,10 +22,8 @@ this Mac. The version is computed from commit messages: `feat:` → minor, `fix:
 5. **PR**: `gh pr create --base main` with `## Summary` (bullets, user-facing)
    and `## Test plan` (checkboxes: what was run, with counts; what was verified
    in a dev build — see the check-in-app skill; what was **not** verified, unchecked).
-6. **Merge** only when the user asked to, and only after the check **passed**:
-   `gh pr checks <n> --watch --interval 20; echo "checks exit $?"` — exit 0 means
-   every check passed; anything else, read `gh run view <id> --log-failed`
-   and fix first. Never merge on output you didn't see. Then
+6. **Merge** only when the user asked to, and only after the checks of step 1 **passed**
+   on the PR's head, up to date with `main`. Never merge on output you didn't see. Then
    `gh pr merge <n> --merge --delete-branch` (merge commits, not squash).
 7. **Release** when the user wants one: `scripts/release-local.sh` in the background
    (`--dry-run` first shows the version), then `gh release list --limit 1` and
