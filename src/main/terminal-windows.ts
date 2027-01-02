@@ -7,6 +7,7 @@ import type {
   PersistedSessionFile,
   TabHandoff,
   TabId,
+  TabLaunch,
   WindowBoot,
   WindowBounds,
   WindowChoice
@@ -38,7 +39,13 @@ interface Entry {
   activeTitle: string
   /** tabs sent here before the renderer could take them */
   pendingAdopt: TabHandoff[]
+  /** the project this window was opened for, with one window per project */
+  project: string | null
+  /** tabs to open once the renderer listens */
+  pendingOpen: OpenTab[]
 }
+
+type OpenTab = [folder: string, launch?: TabLaunch, resume?: string | null]
 
 export interface WindowHooks {
   /** build + load a terminal BrowserWindow (index.ts owns the options) */
@@ -51,6 +58,10 @@ export interface WindowHooks {
   persist: (file: PersistedSessionFile) => void
   /** last terminal window gone */
   allClosed: () => void
+  /** the project a folder belongs to; set to give every project a window of its own */
+  projectOf?: (folder: string) => string | null
+  /** a tab's folder */
+  folderOf?: (tabId: TabId) => string | null
 }
 
 /**
@@ -97,7 +108,9 @@ export class TerminalWindows {
       tabs: [],
       activeTab: null,
       activeTitle: '',
-      pendingAdopt: []
+      pendingAdopt: [],
+      project: null,
+      pendingOpen: []
     })
     win.on('focus', () => {
       this.lastFocused = id
@@ -183,7 +196,48 @@ export class TerminalWindows {
       entry.pendingAdopt = []
       setImmediate(() => this.sendAdopt(entry, handoffs))
     }
+    if (entry.pendingOpen.length > 0) {
+      const opens = entry.pendingOpen
+      entry.pendingOpen = []
+      setImmediate(() => {
+        for (const open of opens) this.sendOpen(entry, open)
+      })
+    }
     return plan
+  }
+
+  /** Open a tab in `win`, or with one window per project in that project's window. */
+  openTab(win: BrowserWindow, ...open: OpenTab): void {
+    const target = this.projectWindow(open[0])
+    if (!target) {
+      win.webContents.send('folder:openTab', ...open)
+      return
+    }
+    bringForward(target.win)
+    if (target.booted) this.sendOpen(target, open)
+    else target.pendingOpen.push(open)
+  }
+
+  private sendOpen(entry: Entry, open: OpenTab): void {
+    if (!entry.win.isDestroyed()) entry.win.webContents.send('folder:openTab', ...open)
+  }
+
+  /** the window the folder's project has, made when it has none; null without such windows */
+  private projectWindow(folder: string): Entry | null {
+    const { projectOf, folderOf } = this.hooks ?? {}
+    const project = projectOf?.(folder)
+    if (!projectOf || !project) return null
+    const holds = (e: Entry): boolean =>
+      this.tabsOfWindow(e.win.id).some((t) => {
+        const at = folderOf?.(t)
+        return !!at && projectOf(at) === project
+      })
+    const list = [...this.entries.values()]
+    const open = list.find((e) => e.project === project) ?? list.find(holds)
+    if (open) return open
+    const made = this.entries.get(this.createAdoptNear(this.focusedOrPrimary()).id) ?? null
+    if (made) made.project = project
+    return made
   }
 
   saveSlice(sender: WebContents, session: PersistedSession): PersistedSessionFile | null {

@@ -60,7 +60,8 @@ export function installMod(name: keyof typeof MOD_FILES): string {
  *
  * zsh: a private ZDOTDIR whose .zshrc sources the user's real config then
  * defines a `claude` function (a shell function beats PATH lookup, so it works
- * regardless of how the user's rc orders PATH). Other shells: a PATH shim
+ * regardless of how the user's rc orders PATH). bash on Linux: the same through
+ * a private --rcfile, whose path is returned. Other shells: a PATH shim
  * (best effort). Nothing in ~/ is modified.
  */
 export async function setupClaudeLauncher(shell: string): Promise<Record<string, string>> {
@@ -126,6 +127,12 @@ export async function setupClaudeLauncher(shell: string): Promise<Record<string,
     return { ZDOTDIR: zdotdir }
   }
 
+  if (process.platform === 'linux' && basename(shell) === 'bash') {
+    const rcfile = join(dir, 'bashrc')
+    writeFileSync(rcfile, bashRc(realClaude, mod))
+    return { CLAUDE_TERM_RCFILE: rcfile }
+  }
+
   // fallback: PATH shim
   const binDir = join(dir, 'bin')
   mkdirSync(binDir, { recursive: true })
@@ -137,6 +144,26 @@ export async function setupClaudeLauncher(shell: string): Promise<Record<string,
   )
   chmodSync(shim, 0o755)
   return { CLAUDE_TERM_BIN: binDir }
+}
+
+/**
+ * `bash --rcfile` is ignored by a login shell, so this reads the login files
+ * itself, then adds what the zsh setup adds: the folder report and `claude`.
+ */
+export function bashRc(realClaude: string, mod: string): string {
+  return (
+    `[ -f /etc/profile ] && . /etc/profile\n` +
+    `if [ -f "$HOME/.bash_profile" ]; then . "$HOME/.bash_profile"\n` +
+    `elif [ -f "$HOME/.bash_login" ]; then . "$HOME/.bash_login"\n` +
+    `elif [ -f "$HOME/.profile" ]; then . "$HOME/.profile"\n` +
+    `elif [ -f "$HOME/.bashrc" ]; then . "$HOME/.bashrc"\n` +
+    `fi\n` +
+    `__claude_term_cwd() { local s=$?; printf '\\e]7;file://%s%s\\a' "$HOSTNAME" "$PWD"; return $s; }\n` +
+    `PROMPT_COMMAND="__claude_term_cwd\${PROMPT_COMMAND:+;$PROMPT_COMMAND}"\n` +
+    `claude() {\n` +
+    `  "${realClaude}" --settings "$CLAUDE_TERM_SETTINGS" --plugin-dir '${mod}' "$@"\n` +
+    `}\n`
+  )
 }
 
 /**

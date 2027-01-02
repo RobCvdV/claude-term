@@ -47,6 +47,8 @@ import { McpRelay } from './mcp-relay'
 import { launchRelaySession } from './relay-session'
 import { bringForward, inBackground, keepBackgroundRendering, showWindow } from './background-mode'
 import { tellClaudia } from './claudia'
+import { projectOf } from './project-of'
+import { frametopRoom } from './frametop'
 import { E2ePoller } from './e2e-status'
 
 // userData isolation (session.json, zdotdir, forwarder). Must happen before
@@ -86,6 +88,8 @@ app.on('second-instance', () => {
 
 const windows = new TerminalWindows()
 const services = createServices(windows)
+/** the windows around you in VR; null anywhere but on a Steam Frame's Frametop desktop */
+const room = frametopRoom()
 /** the focused terminal window, else the main one — for dialogs and menu actions */
 const frontWindow = (): BrowserWindow | null => windows.focusedOrPrimary()
 
@@ -212,7 +216,8 @@ function makeWindow(bounds: WindowBounds | undefined): BrowserWindow {
     height: 800,
     ...bounds,
     show: false,
-    autoHideMenuBar: true,
+    // without a ⌘ key or an app menu, the menu bar is how you reach things
+    autoHideMenuBar: process.platform !== 'linux',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
@@ -287,7 +292,20 @@ app.whenReady().then(async () => {
       services.mission.closeForQuit()
       services.board.closeForQuit()
       services.connections.closeForQuit()
-    }
+    },
+    ...(room
+      ? { projectOf, folderOf: (tabId: string) => services.status.getCwd(tabId) ?? null }
+      : {})
+  }
+  if (room) {
+    // Claudia came, or went
+    services.hub.onAssistants = () => void room.settle()
+    // windows open a few at a time, at launch above all: placed together
+    let settling: NodeJS.Timeout | undefined
+    app.on('browser-window-created', () => {
+      clearTimeout(settling)
+      settling = setTimeout(() => void room.settle().then((s) => console.log('[room]', s)), 1_500)
+    })
   }
   const presence = new PresenceTracker({
     where: () => windows.focusedTab(),
@@ -352,7 +370,7 @@ app.whenReady().then(async () => {
     const win = windows.focusedOrPrimary()
     if (!win) return { ok: false, error: 'no terminal window' }
     bringForward(win)
-    win.webContents.send('folder:openTab', folder, prompt ? { prompt } : undefined, sessionId)
+    windows.openTab(win, folder, prompt ? { prompt } : undefined, sessionId)
     return { ok: true, folder }
   }
   const reuseDeps: ReuseDeps = {
@@ -421,7 +439,7 @@ app.whenReady().then(async () => {
         launch = { prompt: [prompt, wt.note].filter(Boolean).join('\n\n'), setup: wt.setup }
       }
       bringForward(win)
-      win.webContents.send('folder:openTab', dir, launch)
+      windows.openTab(win, dir, launch)
       return { ok: true, folder: dir, worktree }
     }
   }
@@ -506,9 +524,18 @@ app.whenReady().then(async () => {
       }
     },
     () => frontWindow()?.webContents.send('settings:show'),
-    process.platform === 'darwin'
-      ? { summon: () => void tellClaudia(false), dismiss: () => void tellClaudia(true) }
-      : null
+    process.platform === 'win32'
+      ? null
+      : {
+          summon: () => void tellClaudia(false),
+          dismiss: () => void tellClaudia(true)
+        },
+    {
+      palette: () => frontWindow()?.webContents.send('palette:show'),
+      mission: () => services.mission.open(),
+      board: () => services.board.open(),
+      ...(room ? { arrange: () => void room.arrange() } : {})
+    }
   )
 
   // First-run: offer to install the global activity-logging hook (feeds the

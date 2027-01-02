@@ -43,6 +43,19 @@ and offer to install them.
 
 You need the `claude` CLI on your `PATH`.
 
+### Steam Frame
+
+`scripts/build-frame.sh` makes `dist/claude-term-<version>-steam-frame.tar.gz` (Linux arm64). On the
+headset: install [Claude Code](https://claude.com/claude-code) and sign in, unpack the download and
+run its `install.sh`. Everything goes in your home folder; run a newer one's `install.sh` to update.
+
+In [Frametop](https://github.com/Frametop/frametop), a desktop for the Steam Frame, every project
+gets a window of its own, floating around you with Claudia in the middle. A session opens in its
+project's window, whoever starts it. Move a window and it stays there; **Window ▸ Arrange Windows
+Around Me** puts them all back around where you look (`src/main/vr-room.ts`).
+The Window menu also has the ⌘K palette (**Find, Open or Pair…**, where you pair Claudia), Mission
+control and the Work board. Anywhere else on Linux the windows are ordinary ones.
+
 ## Features
 
 ### Tabs and windows

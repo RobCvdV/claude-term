@@ -6,6 +6,12 @@ import { join, delimiter } from 'path'
 let cachedEnv: NodeJS.ProcessEnv | null = null
 let cachedClaudePath: string | null = null
 
+/** The shell to assume: zsh on a Mac, the user's own elsewhere (bash on SteamOS). */
+function defaultShell(): string {
+  if (process.platform === 'darwin') return '/bin/zsh'
+  return process.env.SHELL || '/bin/bash'
+}
+
 /**
  * macOS GUI apps don't inherit the login shell's PATH, so `claude`
  * (~/.local/bin) would be invisible. Capture the interactive login shell's
@@ -14,15 +20,20 @@ let cachedClaudePath: string | null = null
 export async function loginShellEnv(): Promise<NodeJS.ProcessEnv> {
   if (cachedEnv) return cachedEnv
   const env = await new Promise<NodeJS.ProcessEnv>((resolve) => {
-    execFile('/bin/zsh', ['-ilc', 'env'], { timeout: 10_000, encoding: 'utf8' }, (err, stdout) => {
-      if (err || !stdout) return resolve({})
-      const parsed: NodeJS.ProcessEnv = {}
-      for (const line of stdout.split('\n')) {
-        const eq = line.indexOf('=')
-        if (eq > 0) parsed[line.slice(0, eq)] = line.slice(eq + 1)
+    execFile(
+      defaultShell(),
+      ['-ilc', 'env'],
+      { timeout: 10_000, encoding: 'utf8' },
+      (err, stdout) => {
+        if (err || !stdout) return resolve({})
+        const parsed: NodeJS.ProcessEnv = {}
+        for (const line of stdout.split('\n')) {
+          const eq = line.indexOf('=')
+          if (eq > 0) parsed[line.slice(0, eq)] = line.slice(eq + 1)
+        }
+        resolve(parsed)
       }
-      resolve(parsed)
-    })
+    )
   })
   const PATH = withLoginPath(env.PATH, process.env.PATH)
   cachedEnv = { ...process.env, ...env, PATH }
@@ -49,7 +60,7 @@ export function shellEnvSync(): NodeJS.ProcessEnv {
 
 export async function resolveShell(): Promise<string> {
   const env = await loginShellEnv()
-  return env.SHELL || '/bin/zsh'
+  return env.SHELL || defaultShell()
 }
 
 export async function resolveClaudePath(): Promise<string> {

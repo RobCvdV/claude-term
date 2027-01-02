@@ -210,7 +210,7 @@ export async function startFromCard(
     const win = deps.windows.focusedOrPrimary()
     if (!win) return { ok: false, error: 'no terminal window' }
     bringForward(win)
-    win.webContents.send('folder:openTab', res.cwd, launch, res.resume)
+    deps.windows.openTab(win, res.cwd, launch, res.resume)
   }
   deps.refresh()
   const started = { ok: true, folder: res.cwd, worktree }

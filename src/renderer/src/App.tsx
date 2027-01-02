@@ -781,6 +781,7 @@ export default function App(): React.JSX.Element {
   }, [])
 
   const openPalette = useCallback((): void => setShowPalette(true), [])
+  useEffect(() => window.claudeTerm.onShowPalette(openPalette), [openPalette])
 
   useEffect(() => {
     if (showPalette) void window.claudeTerm.recentBranches().then(setRecentBranches)

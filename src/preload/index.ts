@@ -326,6 +326,7 @@ export interface ClaudeTermApi {
   integrations(): Promise<IntegrationStatus>
   /** the menu's Settings… (⌘,) */
   onShowSettings(cb: () => void): () => void
+  onShowPalette(cb: () => void): () => void
   testNotification(): void
   /** one completion at a cursor from `claude -p` on the user's own login */
   claudeComplete(req: CompletionRequest): Promise<CompletionResult>
@@ -512,6 +513,7 @@ const api: ClaudeTermApi = {
   setAppSettings: (patch) => ipcRenderer.invoke('app:setSettings', patch),
   integrations: () => ipcRenderer.invoke('app:integrations'),
   onShowSettings: (cb) => subscribe('settings:show', cb),
+  onShowPalette: (cb) => subscribe('palette:show', cb),
   testNotification: () => ipcRenderer.send('notify:test'),
   claudeComplete: (req) => ipcRenderer.invoke('claude:complete', req),
   claudeEdit: (req) => ipcRenderer.invoke('claude:edit', req),

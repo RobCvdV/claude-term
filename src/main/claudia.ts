@@ -1,4 +1,4 @@
-import { execFile } from 'child_process'
+import { execFile, spawn } from 'child_process'
 import { Notification } from 'electron'
 import { existsSync } from 'fs'
 import { homedir } from 'os'
@@ -40,9 +40,23 @@ async function installed(): Promise<boolean> {
   return found.length > 0
 }
 
+/** On Linux her installer leaves a launcher in ~/.local/bin, and her program is called `claudia`. */
+async function summonOnLinux(away: boolean): Promise<string> {
+  if (away)
+    return run('pkill', ['-TERM', '-x', 'claudia']).then(
+      () => 'Claudia is gone.',
+      () => "Claudia wasn't here."
+    )
+  const launcher = join(homedir(), '.local', 'bin', 'claudia')
+  if (!existsSync(launcher)) return "Claudia isn't installed here"
+  spawn(launcher, [], { detached: true, stdio: 'ignore' }).unref()
+  return 'Claudia is on her way.'
+}
+
 /** Starts Claudia, or sends her away. Resolves to what happened. */
 export async function summonClaudia(away = false): Promise<string> {
-  if (process.platform !== 'darwin') return 'Claudia runs on a Mac only'
+  if (process.platform === 'linux') return summonOnLinux(away)
+  if (process.platform !== 'darwin') return 'Claudia runs on a Mac or Linux only'
   const source = claudiaSource({
     env: process.env,
     home: homedir(),

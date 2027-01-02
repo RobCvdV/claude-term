@@ -67,8 +67,8 @@ describe('startFromCard for an assistant', () => {
         pr: { number: 4, review: 'approved', draft: false }
       } as GitInfo
     } as unknown as TabStatus
-    const send = vi.fn()
-    const win = { isMinimized: () => false, show: vi.fn(), focus: vi.fn(), webContents: { send } }
+    const openTab = vi.fn()
+    const win = { isMinimized: () => false, show: vi.fn(), focus: vi.fn() }
     const item = {
       id: 'i1',
       kind: 'pr',
@@ -80,7 +80,7 @@ describe('startFromCard for an assistant', () => {
     const deps = {
       item: () => item,
       snapshots: () => [inReview],
-      windows: { focusedOrPrimary: () => win, activate: vi.fn() },
+      windows: { focusedOrPrimary: () => win, activate: vi.fn(), openTab },
       ptys: {},
       status: {},
       refresh: vi.fn(),
@@ -89,7 +89,7 @@ describe('startFromCard for an assistant', () => {
     const res = await startFromCard(deps, null, 'i1', 'auto', 'Look at it')
     const wt = join(dir, '.worktrees', 'app-2', 'app')
     expect(res).toEqual({ ok: true, folder: wt, worktree: true })
-    expect(send).toHaveBeenCalledWith('folder:openTab', wt, expect.anything(), null)
+    expect(openTab).toHaveBeenCalledWith(win, wt, expect.anything(), null)
   })
 
   // its own live session holds the clone: that's where the card goes, not a worktree

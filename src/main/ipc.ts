@@ -1887,7 +1887,7 @@ export function registerIpc(
     }
     const win = windows.windowOfTab(tabId)
     if (!win) return { ok: false, text: 'no terminal window' }
-    win.webContents.send('folder:openTab', res.dir, res.launch)
+    windows.openTab(win, res.dir, res.launch)
     const jira = res.warnings.length ? ` — but Jira: ${res.warnings.join('; ')}` : ''
     return { ok: true, text: `Opened ${what} in a new worktree tab${jira}` }
   }

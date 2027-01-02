@@ -115,8 +115,10 @@ export function installAppMenu(
   onShowHelp: (section: HelpSection) => void,
   win: WindowActions,
   onShowSettings: () => void,
-  /** Claudia's start and send-away; she runs on a Mac only */
-  claudia: { summon: () => void; dismiss: () => void } | null
+  /** Claudia's start and send-away */
+  claudia: { summon: () => void; dismiss: () => void } | null,
+  /** reachable by pointer where there is no ⌘ key */
+  panels?: { palette: () => void; mission: () => void; board: () => void; arrange?: () => void }
 ): void {
   const settingsItem: MenuItemConstructorOptions = {
     label: 'Settings…',
@@ -144,6 +146,19 @@ export function installAppMenu(
         { type: 'separator' }
       ]
     : []
+
+  const panelItems: MenuItemConstructorOptions[] =
+    panels && !isMac
+      ? [
+          { label: 'Find, Open or Pair…', click: panels.palette },
+          { label: 'Mission Control', click: panels.mission },
+          { label: 'Work Board', click: panels.board },
+          ...(panels.arrange
+            ? [{ label: 'Arrange Windows Around Me', click: panels.arrange }]
+            : []),
+          { type: 'separator' }
+        ]
+      : []
 
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
@@ -188,6 +203,8 @@ export function installAppMenu(
     {
       role: 'window',
       submenu: [
+        ...panelItems,
+        ...(isMac ? [] : claudiaItems),
         { role: 'minimize' },
         { role: 'zoom' },
         { type: 'separator' },

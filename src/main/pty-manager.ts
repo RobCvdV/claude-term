@@ -157,7 +157,8 @@ export class PtyManager {
     if (setup) spawnEnv.CLAUDE_TERM_SETUP = setup
     if (launch?.claude && !prompt) spawnEnv.CLAUDE_TERM_START = '1'
 
-    const proc = pty.spawn(shell, ['-il'], {
+    const rcfile = launcherEnv.CLAUDE_TERM_RCFILE
+    const proc = pty.spawn(shell, rcfile ? ['--rcfile', rcfile, '-i'] : ['-il'], {
       name: 'xterm-256color',
       cols,
       rows,
